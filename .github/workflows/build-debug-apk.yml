@@ -19,7 +19,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -29,6 +29,9 @@ jobs:
 
       - name: Accept Android SDK Licenses
         run: yes | ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager --licenses || true
+
+      - name: Skip foojay plugin in CI (JDK 21 already installed)
+        run: sed -i '/foojay-resolver-convention/d' settings.gradle.kts
 
       - name: Create temporary debug.keystore for CI
         run: |
