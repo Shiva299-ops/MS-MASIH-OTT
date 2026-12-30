@@ -1,6 +1,6 @@
 {
-  "name": "MS MASIH OTT",
-  "description": "Native Android OTT streaming application for MS Masih Productions featuring Christian Movies, AI Bible Series, Masih Music, and 3D Animated Stories.",
+  "name": "MS Masih Play",
+  "description": "Native Android OTT streaming application for MS Masih Productions featuring cinema, series, music, seasonal collections, single-profile viewing, downloads, and Media3 ExoPlayer.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

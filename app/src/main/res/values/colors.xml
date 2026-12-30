@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="obsidian_navy">#FF060911</color>
-    <color name="midnight_navy">#FF0B1120</color>
-    <color name="antique_gold">#FFE0B85A</color>
-    <color name="ivory_text">#FFF4F2EC</color>
-    <color name="black">#FF000000</color>
-    <color name="white">#FFFFFFFF</color>
+    <color name="midnight_black">#FF101A2B</color>
+    <color name="deep_navy">#FF1C2738</color>
+    <color name="card_navy">#FF1C2738</color>
+    <color name="electric_blue">#FF2588D8</color>
+    <color name="light_blue">#FF56A9EC</color>
+    <color name="soft_blue_gray">#FFA2AEC0</color>
+    <color name="slate_divider">#FF2D3B52</color>
+    <color name="logo_orange">#FFF39A32</color>
+    <color name="logo_red">#FFB82E3C</color>
+    <color name="black">#FF101A2B</color>
+    <color name="white">#FFD8DEE8</color>
 </resources>

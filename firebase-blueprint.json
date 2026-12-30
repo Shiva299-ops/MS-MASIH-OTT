@@ -1,0 +1,243 @@
+{
+  "entities": {
+    "Category": {
+      "title": "Category",
+      "description": "Active OTT catalog category controlling shelf labels and sort order in MS MASIH PLAY.",
+      "type": "object",
+      "properties": {
+        "categoryId": {
+          "type": "string",
+          "description": "Matches document ID (^[a-z0-9_\\-]+$, 1-64 chars)."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display label (1-60 chars), e.g. Movies, Series, Music."
+        },
+        "shortLabel": {
+          "type": "string",
+          "description": "Short chip label (1-24 chars)."
+        },
+        "sortOrder": {
+          "type": "integer",
+          "description": "Ascending display order (0-1000)."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Only active categories (true) are publicly readable."
+        },
+        "iconKey": {
+          "type": "string",
+          "description": "Optional icon identifier (0-64 chars)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp(); validated <= request.time."
+        }
+      },
+      "required": [
+        "categoryId",
+        "displayName",
+        "shortLabel",
+        "sortOrder",
+        "isActive",
+        "updatedAt"
+      ]
+    },
+    "ContentItem": {
+      "title": "ContentItem",
+      "description": "Published or draft OTT catalog metadata for Movies, Series, Episodes, Music, and 3D Animated Stories. Media binaries live outside Firestore.",
+      "type": "object",
+      "properties": {
+        "contentId": {
+          "type": "string",
+          "description": "Matches document ID (^[a-zA-Z0-9_\\-]+$, 1-80 chars)."
+        },
+        "title": {
+          "type": "string",
+          "description": "Content title (1-160 chars)."
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional synopsis (0-2000 chars)."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "christian_movies",
+            "ai_bible_series",
+            "masih_music",
+            "3d_animated_stories"
+          ]
+        },
+        "contentType": {
+          "type": "string",
+          "enum": [
+            "movie",
+            "series",
+            "episode",
+            "song",
+            "music_video",
+            "playlist",
+            "animated_story",
+            "animated_series"
+          ]
+        },
+        "publishStatus": {
+          "type": "string",
+          "enum": [
+            "draft",
+            "scheduled",
+            "published",
+            "archived"
+          ],
+          "description": "Only 'published' items are publicly readable."
+        },
+        "posterUrl": {
+          "type": "string",
+          "description": "Optional https:// URL or empty string (<= 1000 chars)."
+        },
+        "thumbnailUrl": {
+          "type": "string",
+          "description": "Optional https:// URL or empty string (<= 1000 chars)."
+        },
+        "videoUrl": {
+          "type": "string",
+          "description": "Optional https:// stream URL or empty string (<= 1000 chars)."
+        },
+        "audioUrl": {
+          "type": "string",
+          "description": "Optional https:// audio URL or empty string (<= 1000 chars)."
+        },
+        "trailerUrl": {
+          "type": "string",
+          "description": "Optional https:// trailer URL or empty string (<= 1000 chars)."
+        },
+        "subtitleUrl": {
+          "type": "string",
+          "description": "Optional https:// subtitle URL or empty string (<= 1000 chars)."
+        },
+        "artist": {
+          "type": "string",
+          "description": "Optional artist or creator (<= 120 chars)."
+        },
+        "director": {
+          "type": "string",
+          "description": "Optional director (<= 120 chars)."
+        },
+        "genre": {
+          "type": "string",
+          "description": "Optional genre label (<= 120 chars)."
+        },
+        "language": {
+          "type": "string",
+          "description": "Optional language label (<= 60 chars)."
+        },
+        "ageRating": {
+          "type": "string",
+          "description": "Optional maturity rating (<= 24 chars)."
+        },
+        "releaseYear": {
+          "type": "integer",
+          "description": "Optional release year (0 or 1900-2100)."
+        },
+        "durationSeconds": {
+          "type": "integer",
+          "description": "Optional duration in seconds (>= 0)."
+        },
+        "seriesId": {
+          "type": "string",
+          "description": "Required non-empty parent series contentId when contentType == 'episode'."
+        },
+        "seasonNumber": {
+          "type": "integer",
+          "description": "Optional season number (>= 1)."
+        },
+        "episodeNumber": {
+          "type": "integer",
+          "description": "Optional episode number (>= 1)."
+        },
+        "collectionTags": {
+          "type": "array",
+          "description": "Optional bounded tag list (max 10 tags)."
+        },
+        "featured": {
+          "type": "boolean"
+        },
+        "trending": {
+          "type": "boolean"
+        },
+        "upcoming": {
+          "type": "boolean"
+        },
+        "downloadable": {
+          "type": "boolean"
+        },
+        "familyFriendly": {
+          "type": "boolean"
+        },
+        "isKidsEligible": {
+          "type": "boolean"
+        },
+        "introStartMs": {
+          "type": "integer"
+        },
+        "introEndMs": {
+          "type": "integer"
+        },
+        "recapStartMs": {
+          "type": "integer"
+        },
+        "recapEndMs": {
+          "type": "integer"
+        },
+        "cast": {
+          "type": "array",
+          "description": "Optional bounded cast list (max 20 names)."
+        },
+        "ratingScore": {
+          "type": "number",
+          "description": "Optional rating (0.0-10.0)."
+        },
+        "expectedReleaseDate": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional upcoming release timestamp."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server timestamp via FieldValue.serverTimestamp(); validated <= request.time."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp via FieldValue.serverTimestamp(); validated <= request.time."
+        }
+      },
+      "required": [
+        "contentId",
+        "title",
+        "category",
+        "contentType",
+        "publishStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/categories/{categoryId}": {
+      "schema": {
+        "$ref": "#/entities/Category"
+      },
+      "description": "Active catalog categories publicly readable when isActive == true; writes restricted to the single owner UID."
+    },
+    "/content/{contentId}": {
+      "schema": {
+        "$ref": "#/entities/ContentItem"
+      },
+      "description": "Unified OTT catalog (movies, series, episodes, music, 3D animated stories). Publicly readable only when publishStatus == 'published'; writes restricted to the single owner UID."
+    }
+  }
+}

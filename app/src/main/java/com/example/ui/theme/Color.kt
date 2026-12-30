@@ -2,26 +2,55 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Core Brand Navy Surfaces
-val ObsidianNavy = Color(0xFF060911)
-val MidnightNavy = Color(0xFF0B1120)
-val DeepSlateNavy = Color(0xFF10182B)
-val CardSlateNavy = Color(0xFF141E35)
-val ElevatedNavy = Color(0xFF1B2742)
-val NavyBorder = Color(0xFF28344E)
+// Official MS Masih Productions Logo Colour Palette
+val MidnightNavy = Color(0xFF101A2B)           // Primary Background
+val GraphiteNavy = Color(0xFF1C2738)           // Cards and Surfaces
+val ElevatedGraphiteNavy = Color(0xFF233046)   // Modals, Chips & Elevated Surfaces
+val NavyDivider = Color(0xFF2D3B52)            // Hairline Dividers & Subtle Borders
 
-// Elegant Antique & Radiant Gold Accents
-val AntiqueGold = Color(0xFFE0B85A)
-val BrightGold = Color(0xFFF3D479)
-val DeepGold = Color(0xFFB58E35)
-val BurnishedBronze = Color(0xFF362A12)
-val ChampagneTint = Color(0xFFCBB88B)
+val LogoBlue = Color(0xFF2588D8)               // Primary Accent (active nav & primary controls)
+val LogoBlueHighlight = Color(0xFF56A9EC)      // Readable Highlight Blue on dark navy
+val LogoBluePressed = Color(0xFF1B6FB5)        // Pressed Blue
+val ActiveBlueContainer = Color(0xFF163554)    // Subtle Active Nav Pill Tint
 
-// Neutral Text & Feedback
-val IvoryWhite = Color(0xFFF4F2EC)
-val SoftSilver = Color(0xFFA0ABBF)
-val MutedSlate = Color(0xFF6B778F)
-val CrimsonError = Color(0xFFF26B6B)
-val ErrorContainerDark = Color(0xFF3B1519)
-val TealStatus = Color(0xFF4ECDC4)
-val AmberWarning = Color(0xFFE9B949)
+val LogoOrange = Color(0xFFF39A32)             // Important Actions (Subscribe & key CTAs)
+val LogoRed = Color(0xFFB82E3C)                // Limited Special Accents (unread pill, special tag, errors)
+val MetallicSilver = Color(0xFFD8DEE8)         // Headings, Primary Text & Icons
+val SoftSilver = Color(0xFFA2AEC0)             // Secondary Text (high readability)
+val MutedSilver = Color(0xFF7B889E)            // Tertiary / Subtle Labels
+val PureCrispWhite = Color(0xFFF4F7FB)         // High-contrast label text on Blue/Red buttons
+
+// Compatibility aliases mapped directly to the official MS Masih Productions palette
+// so every existing screen adopts the new theme consistently with zero legacy hex remnants.
+val MidnightBlack = MidnightNavy
+val DeepNavy = GraphiteNavy
+val CardNavy = GraphiteNavy
+val ElevatedCardNavy = ElevatedGraphiteNavy
+val SlateDivider = NavyDivider
+
+val ElectricBlue = LogoBlue
+val LightBlue = LogoBlueHighlight
+val DeepElectricBlue = LogoBluePressed
+
+val PureWhite = MetallicSilver
+val SoftBlueGray = SoftSilver
+val MutedBlueGray = MutedSilver
+
+val DeepCharcoal = MidnightNavy
+val CharcoalSurface = GraphiteNavy
+val Graphite = GraphiteNavy
+val GraphiteElevated = ElevatedGraphiteNavy
+val DividerCharcoal = NavyDivider
+val ChampagneGold = LogoBlue
+val ChampagneHighlight = LogoBlueHighlight
+val ChampagneMuted = LogoBluePressed
+val ChampagneContainer = ActiveBlueContainer
+val WarmIvory = MetallicSilver
+val SecondaryText = SoftSilver
+val TertiaryText = MutedSilver
+
+// Semantic Feedback Colors
+val CrimsonError = LogoRed
+val ErrorContainerDark = Color(0xFF341820)
+val TealStatus = Color(0xFF4FB8B2)
+val WarningAmber = LogoOrange

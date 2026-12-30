@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+   Enforces HTTPS-only network traffic across all supported Android API levels (API 24+).
+   Cleartext HTTP connections are blocked; only system-trusted TLS certificates are accepted.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

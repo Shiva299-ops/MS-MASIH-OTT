@@ -5,33 +5,44 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
-private val Context.ottDataStore: DataStore<Preferences> by preferencesDataStore(name = "ms_masih_prefs")
+private val Context.ottDataStore: DataStore<Preferences> by preferencesDataStore(name = "ms_masih_play_prefs")
 
 data class UserSettings(
     val autoplayNextEpisode: Boolean = true,
-    val wifiOnlyDownloadsHint: Boolean = true,
+    val wifiOnlyDownloads: Boolean = true,
     val preferSubtitlesWhenAvailable: Boolean = true,
     val highQualityPlayback: Boolean = true,
+    val defaultDownloadQuality: String = "auto",
+    val preferredStreamingQuality: String = "auto",
 )
 
 class AppPreferences(private val context: Context) {
     private object Keys {
         val AUTOPLAY_NEXT = booleanPreferencesKey("autoplay_next_episode")
-        val WIFI_ONLY = booleanPreferencesKey("wifi_only_hint")
+        val WIFI_ONLY = booleanPreferencesKey("wifi_only_downloads")
         val PREFER_SUBTITLES = booleanPreferencesKey("prefer_subtitles")
         val HIGH_QUALITY = booleanPreferencesKey("high_quality_playback")
+        val DEFAULT_DOWNLOAD_QUALITY = stringPreferencesKey("default_download_quality")
+        val PREFERRED_STREAMING_QUALITY = stringPreferencesKey("preferred_streaming_quality")
+        val INSTALLATION_ID = stringPreferencesKey("installation_id")
+        val LAST_CATALOG_SYNC_MILLIS = longPreferencesKey("last_catalog_sync_millis")
     }
 
     val settings: Flow<UserSettings> = context.ottDataStore.data.map { prefs ->
         UserSettings(
             autoplayNextEpisode = prefs[Keys.AUTOPLAY_NEXT] ?: true,
-            wifiOnlyDownloadsHint = prefs[Keys.WIFI_ONLY] ?: true,
+            wifiOnlyDownloads = prefs[Keys.WIFI_ONLY] ?: true,
             preferSubtitlesWhenAvailable = prefs[Keys.PREFER_SUBTITLES] ?: true,
             highQualityPlayback = prefs[Keys.HIGH_QUALITY] ?: true,
+            defaultDownloadQuality = prefs[Keys.DEFAULT_DOWNLOAD_QUALITY] ?: "auto",
+            preferredStreamingQuality = prefs[Keys.PREFERRED_STREAMING_QUALITY] ?: "auto",
         )
     }
 
@@ -39,7 +50,7 @@ class AppPreferences(private val context: Context) {
         context.ottDataStore.edit { it[Keys.AUTOPLAY_NEXT] = enabled }
     }
 
-    suspend fun setWifiOnlyHint(enabled: Boolean) {
+    suspend fun setWifiOnlyDownloads(enabled: Boolean) {
         context.ottDataStore.edit { it[Keys.WIFI_ONLY] = enabled }
     }
 
@@ -49,5 +60,36 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setHighQualityPlayback(enabled: Boolean) {
         context.ottDataStore.edit { it[Keys.HIGH_QUALITY] = enabled }
+    }
+
+    suspend fun setDefaultDownloadQuality(qualityId: String) {
+        context.ottDataStore.edit { it[Keys.DEFAULT_DOWNLOAD_QUALITY] = qualityId.ifBlank { "auto" } }
+    }
+
+    suspend fun setPreferredStreamingQuality(qualityId: String) {
+        context.ottDataStore.edit { it[Keys.PREFERRED_STREAMING_QUALITY] = qualityId.ifBlank { "auto" } }
+    }
+
+    suspend fun getOrCreateInstallationId(generator: () -> String): String {
+        val existing = context.ottDataStore.data.first()[Keys.INSTALLATION_ID]
+        if (!existing.isNullOrBlank()) return existing
+        val created = generator().trim()
+        var resolved = created
+        context.ottDataStore.edit { prefs ->
+            val current = prefs[Keys.INSTALLATION_ID]
+            if (!current.isNullOrBlank()) {
+                resolved = current
+            } else {
+                prefs[Keys.INSTALLATION_ID] = created
+            }
+        }
+        return resolved
+    }
+
+    suspend fun getLastCatalogSyncMillis(): Long =
+        context.ottDataStore.data.first()[Keys.LAST_CATALOG_SYNC_MILLIS] ?: 0L
+
+    suspend fun setLastCatalogSyncMillis(epochMillis: Long) {
+        context.ottDataStore.edit { it[Keys.LAST_CATALOG_SYNC_MILLIS] = epochMillis.coerceAtLeast(0L) }
     }
 }

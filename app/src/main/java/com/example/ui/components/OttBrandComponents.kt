@@ -25,11 +25,15 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -44,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -63,101 +68,217 @@ import com.example.domain.model.CatalogItem
 import com.example.domain.model.ContentCategory
 import com.example.domain.model.ContinueWatchingEntry
 import com.example.domain.model.UrlValidator
-import com.example.ui.theme.AmberWarning
-import com.example.ui.theme.AntiqueGold
-import com.example.ui.theme.BrightGold
-import com.example.ui.theme.ObsidianNavy
+import com.example.ui.theme.CinzelFontFamily
+import com.example.ui.theme.GraphiteNavy
+import com.example.ui.theme.LightBlue
+import com.example.ui.theme.LogoBlue
+import com.example.ui.theme.LogoOrange
+import com.example.ui.theme.LogoRed
+import com.example.ui.theme.MetallicSilver
+import com.example.ui.theme.MidnightBlack
+import com.example.ui.theme.MidnightNavy
+import com.example.ui.theme.NavyDivider
+import com.example.ui.theme.PureCrispWhite
+import com.example.ui.theme.WarningAmber
+import com.example.ui.tv.tvFocusHighlight
+
+/**
+ * Displays the exact official MS logo asset untouched (1:1 aspect ratio, ContentScale.Fit,
+ * zero cropping, distortion, or recoloring) in the top-left header.
+ */
+@Composable
+fun MsOfficialHeaderLogo(modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Image(
+        painter = painterResource(R.drawable.app_icon_fg),
+        contentDescription = stringResource(R.string.app_name),
+        contentScale = ContentScale.Fit,
+        modifier = modifier
+            .size(40.dp)
+            .testTag("header_ms_logo"),
+    )
+}
 
 @Composable
 fun MsMasihWordmark(modifier: Modifier = Modifier) {
-    val previewPainter = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.app_icon_fg)
-    } else {
-        null
-    }
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         Surface(
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(7.dp),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-            color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.size(34.dp),
+            color = MidnightBlack,
+            modifier = Modifier.size(30.dp),
         ) {
-            AsyncImage(
-                model = R.drawable.app_icon_fg,
+            androidx.compose.foundation.Image(
+                painter = painterResource(R.drawable.app_icon_fg),
                 contentDescription = stringResource(R.string.app_name),
-                placeholder = previewPainter,
-                error = previewPainter,
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        Column {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.brand_wordmark),
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp,
+                ),
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = MaterialTheme.colorScheme.primary,
             ) {
                 Text(
-                    text = stringResource(R.string.brand_wordmark),
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.6.sp,
+                    text = stringResource(R.string.brand_badge),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.sp,
+                        lineHeight = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.3.sp,
                     ),
-                    color = MaterialTheme.colorScheme.onBackground,
+                    color = MaterialTheme.colorScheme.onPrimary,
                     maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                 )
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
-                ) {
-                    Text(
-                        text = stringResource(R.string.brand_badge),
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                    )
-                }
             }
-            Text(
-                text = stringResource(R.string.brand_tagline),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
         }
     }
 }
 
 @Composable
-fun GoldPrimaryButton(
+fun SubscribeElectricPill(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .tvFocusHighlight(shape = RoundedCornerShape(24.dp), focusedScale = 1.03f)
+            .clickable(onClick = onClick)
+            .testTag("subscribe_header_button"),
+        color = Color.Transparent,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = LogoOrange,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.WorkspacePremium,
+                        contentDescription = null,
+                        tint = MidnightNavy,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.action_subscribe),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.4.sp,
+                        ),
+                        color = MidnightNavy,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun HeaderNotificationBell(
+    unreadCount: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier
+            .tvFocusHighlight(shape = CircleShape, focusedScale = 1.06f)
+            .testTag("header_notification_bell_button"),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = if (unreadCount > 0) {
+                    Icons.Rounded.NotificationsActive
+                } else {
+                    Icons.Rounded.NotificationsNone
+                },
+                contentDescription = stringResource(R.string.cd_notifications),
+                tint = if (unreadCount > 0) accentColor else MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.size(21.dp),
+            )
+            if (unreadCount > 0) {
+                Surface(
+                    shape = CircleShape,
+                    color = accentColor,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(start = 10.dp, bottom = 10.dp)
+                        .testTag("header_notification_unread_badge"),
+                ) {
+                    Text(
+                        text = if (unreadCount > 9) "9+" else unreadCount.toString(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 8.sp,
+                            lineHeight = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        ),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ElectricPrimaryButton(
     label: String,
     icon: ImageVector = Icons.Rounded.PlayArrow,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    testTag: String = "gold_primary_button",
+    enableGlow: Boolean = false,
+    testTag: String = "electric_primary_button",
 ) {
+    val buttonShape = RoundedCornerShape(10.dp)
     Button(
         onClick = onClick,
         modifier = modifier
             .height(48.dp)
+            .tvFocusHighlight(shape = buttonShape, focusedScale = 1.02f)
             .testTag(testTag),
-        shape = RoundedCornerShape(12.dp),
+        shape = buttonShape,
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
         ),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.width(8.dp))
+        Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(6.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
@@ -167,25 +288,26 @@ fun GoldPrimaryButton(
 }
 
 @Composable
-fun NavyOutlinedButton(
+fun NavySecondaryButton(
     label: String,
     icon: ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    testTag: String = "navy_outlined_button",
+    testTag: String = "navy_secondary_button",
 ) {
     OutlinedButton(
         onClick = onClick,
         modifier = modifier
             .height(48.dp)
+            .tvFocusHighlight(shape = RoundedCornerShape(10.dp), focusedScale = 1.02f)
             .testTag(testTag),
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, NavyDivider),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-            contentColor = MaterialTheme.colorScheme.onSurface,
+            containerColor = GraphiteNavy.copy(alpha = 0.94f),
+            contentColor = MetallicSilver,
         ),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
     ) {
         Icon(
             imageVector = icon,
@@ -193,10 +315,11 @@ fun NavyOutlinedButton(
             modifier = Modifier.size(18.dp),
             tint = MaterialTheme.colorScheme.primary,
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(6.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = MetallicSilver,
             maxLines = 1,
         )
     }
@@ -224,11 +347,9 @@ fun SectionHeader(
             Box(
                 modifier = Modifier
                     .width(3.dp)
-                    .height(18.dp)
+                    .height(16.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(
-                        Brush.verticalGradient(listOf(BrightGold, AntiqueGold)),
-                    ),
+                    .background(MaterialTheme.colorScheme.primary),
             )
             Text(
                 text = title,
@@ -239,16 +360,13 @@ fun SectionHeader(
             )
         }
         if (actionLabel != null && onActionClick != null) {
-            TextButton(
-                onClick = onActionClick,
-                modifier = Modifier.height(48.dp),
-            ) {
+            TextButton(onClick = onActionClick, modifier = Modifier.height(48.dp)) {
                 Text(
                     text = actionLabel,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(3.dp))
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                     contentDescription = null,
@@ -268,32 +386,76 @@ fun BackendStatusBanner(
     modifier: Modifier = Modifier,
 ) {
     when (state) {
+        is BackendState.LocalPreview -> {
+            Surface(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onOpenSetup)
+                    .testTag("local_preview_banner"),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    LocalPreviewMicroBadge(label = "OFFLINE")
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Offline Room Preview Mode (${state.itemCount} titles)",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = state.note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = stringResource(R.string.action_open_setup),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+
         is BackendState.NotConfigured -> {
             Surface(
                 modifier = modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .testTag("firebase_pending_banner"),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.45f)),
+                border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.55f)),
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = Modifier.padding(14.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(34.dp)
                                 .clip(CircleShape)
-                                .background(AmberWarning.copy(alpha = 0.14f)),
+                                .background(WarningAmber.copy(alpha = 0.14f)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.CloudOff,
                                 contentDescription = null,
-                                tint = AmberWarning,
+                                tint = WarningAmber,
                                 modifier = Modifier.size(18.dp),
                             )
                         }
@@ -303,47 +465,28 @@ fun BackendStatusBanner(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                     Text(
                         text = state.reason,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(
                             onClick = onOpenSetup,
                             modifier = Modifier
                                 .height(48.dp)
                                 .testTag("open_setup_status_button"),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.action_open_setup),
-                                color = MaterialTheme.colorScheme.primary,
-                            )
+                            Icon(Icons.Rounded.Settings, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(stringResource(R.string.action_open_setup), color = MaterialTheme.colorScheme.primary)
                         }
-                        TextButton(
-                            onClick = onRetry,
-                            modifier = Modifier.height(48.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.action_retry),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        TextButton(onClick = onRetry, modifier = Modifier.height(48.dp)) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(stringResource(R.string.action_retry), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -355,7 +498,7 @@ fun BackendStatusBanner(
                 modifier = modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
             ) {
@@ -364,17 +507,9 @@ fun BackendStatusBanner(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ErrorOutline,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                    )
+                    Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.network_error_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
+                        Text(stringResource(R.string.network_error_title), style = MaterialTheme.typography.titleSmall)
                         Text(
                             text = state.message,
                             style = MaterialTheme.typography.bodySmall,
@@ -413,9 +548,9 @@ fun EmptyCatalogPanel(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline),
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             if (backdropRes != null) {
@@ -425,9 +560,8 @@ fun EmptyCatalogPanel(
                     placeholder = previewPainter,
                     error = previewPainter,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .matchParentSize(),
-                    alpha = 0.24f,
+                    modifier = Modifier.matchParentSize(),
+                    alpha = 0.2f,
                 )
                 Box(
                     modifier = Modifier
@@ -435,7 +569,7 @@ fun EmptyCatalogPanel(
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    ObsidianNavy.copy(alpha = 0.35f),
+                                    MidnightBlack.copy(alpha = 0.45f),
                                     MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
                                 ),
                             ),
@@ -445,12 +579,12 @@ fun EmptyCatalogPanel(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 22.dp),
+                    .padding(horizontal = 18.dp, vertical = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center,
@@ -458,25 +592,17 @@ fun EmptyCatalogPanel(
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp),
+                        tint = LightBlue,
+                        modifier = Modifier.size(22.dp),
                     )
                 }
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Spacer(Modifier.height(10.dp))
+                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.height(4.dp))
+                Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (actionLabel != null && onActionClick != null) {
-                    Spacer(Modifier.height(14.dp))
-                    NavyOutlinedButton(
+                    Spacer(Modifier.height(12.dp))
+                    NavySecondaryButton(
                         label = actionLabel,
                         icon = Icons.Rounded.Settings,
                         onClick = onActionClick,
@@ -498,13 +624,14 @@ fun MediaPosterCard(
 ) {
     Surface(
         modifier = modifier
-            .width(136.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .width(128.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .tvFocusHighlight(shape = RoundedCornerShape(12.dp), focusedScale = 1.045f)
             .clickable(onClick = onClick)
             .testTag("poster_card_${item.contentId}"),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.8f)),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline),
     ) {
         Column {
             Box(
@@ -513,82 +640,41 @@ fun MediaPosterCard(
                     .aspectRatio(2f / 3f)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             ) {
-                if (UrlValidator.isSafeImageUrl(item.primaryImageUrl)) {
-                    AsyncImage(
-                        model = item.primaryImageUrl,
-                        contentDescription = item.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = if (item.category == ContentCategory.MASIH_MUSIC) {
-                                Icons.Rounded.MusicNote
-                            } else {
-                                Icons.Rounded.Movie
-                            },
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
-                            modifier = Modifier.size(34.dp),
-                        )
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp)
-                        .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, ObsidianNavy.copy(alpha = 0.88f)),
-                            ),
-                        ),
+                val fallbackRes = resolveCatalogBackdrop(item)
+                val previewPainter = if (LocalInspectionMode.current) painterResource(fallbackRes) else null
+                AsyncImage(
+                    model = resolvePosterModel(item),
+                    contentDescription = item.title,
+                    placeholder = previewPainter,
+                    error = previewPainter,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
                 )
-                IconButton(
-                    onClick = onToggleSave,
-                    modifier = Modifier.align(Alignment.TopEnd),
-                ) {
+                if (item.isLocalPreview) {
+                    LocalPreviewMicroBadge(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(7.dp),
+                    )
+                }
+                IconButton(onClick = onToggleSave, modifier = Modifier.align(Alignment.TopEnd)) {
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(30.dp)
                             .clip(CircleShape)
-                            .background(ObsidianNavy.copy(alpha = 0.68f)),
+                            .background(Color.Black.copy(alpha = 0.72f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                            contentDescription = if (isSaved) {
-                                stringResource(R.string.cd_remove_list)
-                            } else {
-                                stringResource(R.string.cd_add_list)
-                            },
-                            tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-                if (item.formattedDuration.isNotBlank()) {
-                    Surface(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(8.dp),
-                        shape = RoundedCornerShape(6.dp),
-                        color = ObsidianNavy.copy(alpha = 0.78f),
-                    ) {
-                        Text(
-                            text = item.formattedDuration,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                            contentDescription = if (isSaved) stringResource(R.string.cd_remove_list) else stringResource(R.string.cd_add_list),
+                            tint = if (isSaved) MaterialTheme.colorScheme.primary else Color.White,
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }
             }
-            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)) {
                 Text(
                     text = item.title,
                     style = MaterialTheme.typography.titleSmall,
@@ -597,7 +683,10 @@ fun MediaPosterCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = item.category.shortLabel,
+                    text = listOf(item.releaseYear.takeIf { it > 0 }?.toString(), item.language.takeIf { it.isNotBlank() })
+                        .filterNotNull()
+                        .joinToString(" · ")
+                        .ifBlank { item.category.shortLabel },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -615,13 +704,14 @@ fun SquareMusicCard(
 ) {
     Surface(
         modifier = modifier
-            .width(142.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .width(136.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .tvFocusHighlight(shape = RoundedCornerShape(12.dp), focusedScale = 1.045f)
             .clickable(onClick = onClick)
             .testTag("music_card_${item.contentId}"),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.8f)),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline),
     ) {
         Column {
             Box(
@@ -631,53 +721,38 @@ fun SquareMusicCard(
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center,
             ) {
-                if (UrlValidator.isSafeImageUrl(item.primaryImageUrl)) {
-                    AsyncImage(
-                        model = item.primaryImageUrl,
-                        contentDescription = item.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
-                        modifier = Modifier.size(36.dp),
+                val fallbackRes = resolveCatalogBackdrop(item)
+                val previewPainter = if (LocalInspectionMode.current) painterResource(fallbackRes) else null
+                AsyncImage(
+                    model = resolvePosterModel(item),
+                    contentDescription = item.title,
+                    placeholder = previewPainter,
+                    error = previewPainter,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (item.isLocalPreview) {
+                    LocalPreviewMicroBadge(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(7.dp),
                     )
                 }
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(8.dp)
-                        .size(34.dp)
+                        .size(32.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primary),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(R.string.cd_play),
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.cd_play), tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
                 }
             }
-            Column(modifier = Modifier.padding(10.dp)) {
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = item.artistOrCreator.ifBlank { item.category.displayName },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            Column(modifier = Modifier.padding(8.dp)) {
+                Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(item.artistOrCreator.ifBlank { "MS Masih Music" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         }
     }
@@ -691,13 +766,14 @@ fun WideContinueCard(
 ) {
     Surface(
         modifier = modifier
-            .width(228.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .width(220.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .tvFocusHighlight(shape = RoundedCornerShape(12.dp), focusedScale = 1.04f)
             .clickable(onClick = onClick)
             .testTag("continue_card_${entry.contentId}"),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.85f)),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline),
     ) {
         Column {
             Box(
@@ -707,123 +783,159 @@ fun WideContinueCard(
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center,
             ) {
-                val imageUrl = entry.thumbnailUrl.ifBlank { entry.posterUrl }
-                if (UrlValidator.isSafeImageUrl(imageUrl)) {
-                    AsyncImage(
-                        model = imageUrl,
-                        contentDescription = entry.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Movie,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
-                        modifier = Modifier.size(30.dp),
-                    )
-                }
+                val url = entry.thumbnailUrl.ifBlank { entry.posterUrl }
+                val fallbackRes = resolveBackdropByKeyOrCategory("", entry.category)
+                val model: Any = if (UrlValidator.isSafeImageUrl(url)) url else fallbackRes
+                val previewPainter = if (LocalInspectionMode.current) painterResource(fallbackRes) else null
+                AsyncImage(
+                    model = model,
+                    contentDescription = entry.title,
+                    placeholder = previewPainter,
+                    error = previewPainter,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
-                        .background(ObsidianNavy.copy(alpha = 0.72f)),
+                        .background(Color.Black.copy(alpha = 0.72f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(R.string.cd_play),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp),
-                    )
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.cd_play), tint = MaterialTheme.colorScheme.primary)
                 }
             }
             LinearProgressIndicator(
                 progress = { entry.progressFraction },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp),
+                modifier = Modifier.fillMaxWidth().height(3.dp),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             )
-            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                Text(
-                    text = entry.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = entry.category.displayName,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
+            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+                Text(entry.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(entry.category.displayName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         }
     }
 }
 
 @Composable
-fun CategoryGatewayCard(
-    title: String,
-    subtitle: String,
-    @DrawableRes backdropRes: Int,
-    onClick: () -> Unit,
+fun NewHotFeatureCard(
+    item: CatalogItem,
+    isSaved: Boolean,
+    onWatch: () -> Unit,
+    onInfo: () -> Unit,
+    onToggleSave: () -> Unit,
     modifier: Modifier = Modifier,
-    testTag: String = "category_gateway_card",
+    isReminded: Boolean = false,
+    onToggleReminder: () -> Unit = {},
 ) {
-    val previewPainter = if (LocalInspectionMode.current) painterResource(backdropRes) else null
     Surface(
         modifier = modifier
-            .height(114.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .testTag(testTag),
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .testTag("newhot_card_${item.contentId}"),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline),
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            AsyncImage(
-                model = backdropRes,
-                contentDescription = title,
-                placeholder = previewPainter,
-                error = previewPainter,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+        Column {
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                ObsidianNavy.copy(alpha = 0.22f),
-                                ObsidianNavy.copy(alpha = 0.88f),
-                            ),
-                        ),
-                    ),
-            )
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(12.dp),
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                val fallbackRes = resolveCatalogBackdrop(item)
+                val previewPainter = if (LocalInspectionMode.current) painterResource(fallbackRes) else null
+                AsyncImage(
+                    model = resolveWideModel(item),
+                    contentDescription = item.title,
+                    placeholder = previewPainter,
+                    error = previewPainter,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
                 )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f)))),
                 )
+                Surface(
+                    modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
+                    shape = RoundedCornerShape(6.dp),
+                    color = LogoRed,
+                ) {
+                    Text(
+                        text = item.category.shortLabel.uppercase(),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = PureCrispWhite,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+                if (item.isLocalPreview) {
+                    LocalPreviewMicroBadge(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(10.dp),
+                    )
+                }
+            }
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(item.title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                val meta = listOfNotNull(
+                    item.language.takeIf { it.isNotBlank() },
+                    item.releaseYear.takeIf { it > 0 }?.toString(),
+                    item.formattedDuration.takeIf { it.isNotBlank() },
+                ).joinToString(" · ")
+                if (meta.isNotBlank()) {
+                    Text(meta, style = MaterialTheme.typography.labelMedium, color = LightBlue)
+                }
+                if (item.description.isNotBlank()) {
+                    Text(
+                        text = item.description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ElectricPrimaryButton(
+                        label = stringResource(R.string.action_watch_now),
+                        icon = Icons.Rounded.PlayArrow,
+                        onClick = onWatch,
+                        modifier = Modifier.weight(1f),
+                        enableGlow = false,
+                        testTag = "newhot_watch_${item.contentId}",
+                    )
+                    NavySecondaryButton(
+                        label = stringResource(R.string.action_info),
+                        icon = Icons.Rounded.Info,
+                        onClick = onInfo,
+                        testTag = "newhot_info_${item.contentId}",
+                    )
+                    IconButton(onClick = onToggleSave) {
+                        Icon(
+                            imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                            contentDescription = if (isSaved) stringResource(R.string.cd_remove_list) else stringResource(R.string.cd_add_list),
+                            tint = LightBlue,
+                        )
+                    }
+                }
+                if (item.isUpcoming) {
+                    NavySecondaryButton(
+                        label = stringResource(if (isReminded) R.string.action_reminder_set else R.string.action_remind_me),
+                        icon = if (isReminded) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
+                        onClick = onToggleReminder,
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "newhot_remind_me_${item.contentId}",
+                    )
+                }
             }
         }
     }

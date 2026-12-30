@@ -7,8 +7,8 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 
 /**
- * Single source of truth for adapting existing MS Masih Productions website Firestore schema
- * to the Android domain model. Update these constants once the live collection schema is shared.
+ * Single source of truth for adapting the existing MS Masih Productions website Firestore schema
+ * to the MS Masih Play Android domain model.
  */
 object FirebaseSchemaAdapter {
     const val DEFAULT_CONTENT_COLLECTION = "content"
@@ -23,13 +23,19 @@ object FirebaseSchemaAdapter {
             ?: getString("status")?.trim()?.lowercase()
             ?: PUBLISHED_VALUE
 
-        // Defensive client check (actual authorization must always live in Firestore Security Rules)
         if (status != PUBLISHED_VALUE && status != "live" && status != "active") {
             return null
         }
 
         val category = ContentCategory.fromRaw(getString("category"))
         val contentType = ContentType.fromRaw(getString("contentType") ?: getString("type"), category)
+
+        val rawTags = (data?.get("collectionTags") as? List<*>)
+            ?.mapNotNull { (it as? String)?.trim()?.lowercase() }
+            ?.toSet()
+            .orEmpty()
+        val singleTag = getString("collectionTag")?.trim()?.lowercase()
+        val tags = if (!singleTag.isNullOrBlank()) rawTags + singleTag else rawTags
 
         val resolvedId = getString("contentId")?.takeIf { it.isNotBlank() } ?: id
         val createdAtMillis = readMillis("createdAt")
@@ -43,7 +49,7 @@ object FirebaseSchemaAdapter {
             contentType = contentType,
             posterUrl = (getString("posterUrl") ?: getString("imageUrl")).orEmpty().trim(),
             thumbnailUrl = (getString("thumbnailUrl") ?: getString("bannerUrl")).orEmpty().trim(),
-            videoUrl = getString("videoUrl").orEmpty().trim(),
+            videoUrl = (getString("videoUrl") ?: getString("streamUrl")).orEmpty().trim(),
             audioUrl = getString("audioUrl").orEmpty().trim(),
             trailerUrl = getString("trailerUrl").orEmpty().trim(),
             subtitleUrl = (getString("subtitleUrl") ?: getString("captionsUrl")).orEmpty().trim(),
@@ -56,12 +62,28 @@ object FirebaseSchemaAdapter {
             seasonNumber = readInt("seasonNumber"),
             episodeNumber = readInt("episodeNumber"),
             seriesId = getString("seriesId")?.takeIf { it.isNotBlank() },
+            collectionTags = tags,
             isFeatured = getBoolean("featured") == true || getBoolean("isFeatured") == true,
             isTrending = getBoolean("trending") == true || getBoolean("isTrending") == true,
-            isFamilyFriendly = getBoolean("familyFriendly") == true || category == ContentCategory.ANIMATED_STORIES,
+            isUpcoming = getBoolean("upcoming") == true || getBoolean("isUpcoming") == true,
+            isDownloadable = getBoolean("downloadable") == true || getBoolean("isDownloadable") == true,
+            isFamilyFriendly = getBoolean("familyFriendly") == true || getBoolean("isFamilyFriendly") == true ||
+                category == ContentCategory.ANIMATED_STORIES,
             publishStatus = status,
             createdAtMillis = createdAtMillis,
             updatedAtMillis = updatedAtMillis,
+            introStartMs = readLong("introStartMs") ?: readLong("introStart")?.times(1000L),
+            introEndMs = readLong("introEndMs") ?: readLong("introEnd")?.times(1000L),
+            recapStartMs = readLong("recapStartMs") ?: readLong("recapStart")?.times(1000L),
+            recapEndMs = readLong("recapEndMs") ?: readLong("recapEnd")?.times(1000L),
+            cast = readStringList("cast"),
+            director = getString("director").orEmpty().trim(),
+            ratingScore = readDouble("ratingScore") ?: readDouble("averageRating") ?: readDouble("imdbRating"),
+            expectedReleaseDateMillis = readMillis("expectedReleaseDate").takeIf { it > 0L }
+                ?: readMillis("releaseDate").takeIf { it > 0L },
+            isKidsEligible = getBoolean("isKidsEligible")
+                ?: getBoolean("kidsEligible")
+                ?: getBoolean("kidsOnly"),
         )
     }
 
@@ -70,6 +92,18 @@ object FirebaseSchemaAdapter {
 
     private fun DocumentSnapshot.readLong(field: String): Long? =
         (data?.get(field) as? Number)?.toLong()
+
+    private fun DocumentSnapshot.readDouble(field: String): Double? =
+        (data?.get(field) as? Number)?.toDouble()?.takeIf { !it.isNaN() && !it.isInfinite() }
+
+    private fun DocumentSnapshot.readStringList(field: String): List<String> {
+        val raw = data?.get(field) ?: return emptyList()
+        return when (raw) {
+            is List<*> -> raw.mapNotNull { (it as? String)?.trim()?.takeIf { s -> s.isNotEmpty() } }
+            is String -> raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            else -> emptyList()
+        }
+    }
 
     private fun DocumentSnapshot.readMillis(field: String): Long {
         val raw = data?.get(field) ?: return 0L

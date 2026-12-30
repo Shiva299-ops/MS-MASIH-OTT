@@ -1,0 +1,126 @@
+rules_version = '2';
+
+// MS MASIH PLAY — Phase 2 Zero-Trust Firestore Security Rules
+// Target Database: ai-studio-android-134491aa-f386-47ff-9e57-99e72a54186b (project: ms-masih-play)
+//
+// IMPORTANT — DO NOT DEPLOY UNTIL OWNER_UID IS REPLACED:
+// The placeholder below fails closed so no user can perform admin writes until the
+// verified owner Firebase Auth UID is supplied from Firebase Console -> Authentication -> Users.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwnerAdmin() {
+      return request.auth != null &&
+        request.auth.uid == "OWNER_UID_PENDING_CONFIRMATION";
+    }
+
+    function isValidId(value, maxLen) {
+      return value is string &&
+        value.size() >= 1 &&
+        value.size() <= maxLen &&
+        value.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidHttpsUrl(value) {
+      return value is string &&
+        value.size() <= 1000 &&
+        (value.size() == 0 || value.matches('^https://.*$'));
+    }
+
+    function isValidCategory(data, categoryId) {
+      return data.keys().hasOnly([
+          'categoryId', 'displayName', 'shortLabel', 'sortOrder',
+          'isActive', 'iconKey', 'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'categoryId', 'displayName', 'shortLabel', 'sortOrder',
+          'isActive', 'updatedAt'
+        ]) &&
+        isValidId(categoryId, 64) &&
+        data.categoryId == categoryId &&
+        data.categoryId.matches('^[a-z0-9_\\-]+$') &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        data.shortLabel is string && data.shortLabel.size() >= 1 && data.shortLabel.size() <= 24 &&
+        data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+        data.isActive is bool &&
+        (!('iconKey' in data) || (data.iconKey is string && data.iconKey.size() <= 64)) &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidContentCore(data, contentId) {
+      return data.keys().hasOnly([
+          'contentId', 'title', 'description', 'category', 'contentType',
+          'publishStatus', 'posterUrl', 'thumbnailUrl', 'videoUrl', 'audioUrl',
+          'trailerUrl', 'subtitleUrl', 'artist', 'director', 'genre',
+          'language', 'ageRating', 'releaseYear', 'durationSeconds',
+          'seriesId', 'seasonNumber', 'episodeNumber', 'collectionTags',
+          'featured', 'trending', 'upcoming', 'downloadable',
+          'familyFriendly', 'isKidsEligible',
+          'introStartMs', 'introEndMs', 'recapStartMs', 'recapEndMs',
+          'cast', 'ratingScore', 'expectedReleaseDate',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'contentId', 'title', 'category', 'contentType',
+          'publishStatus', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(contentId, 80) &&
+        data.contentId == contentId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.category in ['christian_movies', 'ai_bible_series', 'masih_music', '3d_animated_stories'] &&
+        data.contentType in ['movie', 'series', 'episode', 'song', 'music_video', 'playlist', 'animated_story', 'animated_series'] &&
+        data.publishStatus in ['draft', 'scheduled', 'published', 'archived'] &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidContentMeta(data) {
+      return (!('description' in data) || (data.description is string && data.description.size() <= 2000)) &&
+        (!('posterUrl' in data) || isValidHttpsUrl(data.posterUrl)) &&
+        (!('thumbnailUrl' in data) || isValidHttpsUrl(data.thumbnailUrl)) &&
+        (!('videoUrl' in data) || isValidHttpsUrl(data.videoUrl)) &&
+        (!('audioUrl' in data) || isValidHttpsUrl(data.audioUrl)) &&
+        (!('trailerUrl' in data) || isValidHttpsUrl(data.trailerUrl)) &&
+        (!('subtitleUrl' in data) || isValidHttpsUrl(data.subtitleUrl)) &&
+        (!('artist' in data) || (data.artist is string && data.artist.size() <= 120)) &&
+        (!('director' in data) || (data.director is string && data.director.size() <= 120)) &&
+        (!('genre' in data) || (data.genre is string && data.genre.size() <= 120)) &&
+        (!('language' in data) || (data.language is string && data.language.size() <= 60)) &&
+        (!('ageRating' in data) || (data.ageRating is string && data.ageRating.size() <= 24)) &&
+        (!('releaseYear' in data) || (data.releaseYear is int && (data.releaseYear == 0 || (data.releaseYear >= 1900 && data.releaseYear <= 2100)))) &&
+        (!('durationSeconds' in data) || (data.durationSeconds is int && data.durationSeconds >= 0)) &&
+        (data.contentType != 'episode' || ('seriesId' in data && isValidId(data.seriesId, 80))) &&
+        (!('seriesId' in data) || data.seriesId == '' || isValidId(data.seriesId, 80)) &&
+        (!('seasonNumber' in data) || (data.seasonNumber is int && data.seasonNumber >= 1)) &&
+        (!('episodeNumber' in data) || (data.episodeNumber is int && data.episodeNumber >= 1)) &&
+        (!('collectionTags' in data) || (data.collectionTags is list && data.collectionTags.size() <= 10)) &&
+        (!('cast' in data) || (data.cast is list && data.cast.size() <= 20)) &&
+        (!('ratingScore' in data) || ((data.ratingScore is int || data.ratingScore is float) && data.ratingScore >= 0.0 && data.ratingScore <= 10.0)) &&
+        (!('expectedReleaseDate' in data) || data.expectedReleaseDate is timestamp);
+    }
+
+    function isValidContent(data, contentId) {
+      return isValidContentCore(data, contentId) && isValidContentMeta(data);
+    }
+
+    match /categories/{categoryId} {
+      allow read: if resource.data.isActive == true || isOwnerAdmin();
+      allow create, update: if isOwnerAdmin() && isValidCategory(request.resource.data, categoryId);
+      allow delete: if isOwnerAdmin();
+    }
+
+    match /content/{contentId} {
+      allow read: if resource.data.publishStatus == "published" || isOwnerAdmin();
+      allow create: if isOwnerAdmin() && isValidContent(request.resource.data, contentId);
+      allow update: if isOwnerAdmin() &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        isValidContent(request.resource.data, contentId);
+      allow delete: if isOwnerAdmin();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

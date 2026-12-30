@@ -3,20 +3,32 @@ package com.example.data.remote
 import android.content.Context
 import android.content.pm.PackageManager
 import android.util.Log
+import com.example.data.local.CatalogDao
+import com.example.data.remote.CatalogSyncPolicy.toLocalEntity
 import com.example.data.remote.FirebaseSchemaAdapter.toCatalogItemOrNull
 import com.example.domain.model.AppConfigStatus
 import com.example.domain.model.BackendState
 import com.example.domain.model.CatalogItem
+import com.example.ui.player.PlayerPlaybackLogic
 import com.google.firebase.FirebaseApp
+import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Date
 
 interface ContentRepository {
     val items: StateFlow<List<CatalogItem>>
@@ -30,14 +42,75 @@ interface ContentRepository {
     fun episodesForSeries(seriesId: String): List<CatalogItem>
 }
 
+enum class FirestoreOperationType(val value: String) {
+    CREATE("create"),
+    UPDATE("update"),
+    DELETE("delete"),
+    LIST("list"),
+    GET("get"),
+    WRITE("write"),
+}
+
+/**
+ * Structured JSON logger for Firestore failures without throwing or crashing Guest Mode.
+ */
+fun handleFirestoreError(
+    exception: Throwable,
+    operationType: FirestoreOperationType,
+    path: String?,
+): String {
+    val causes = generateSequence(exception) { it.cause }
+    val rootError = causes.firstOrNull { it is FirebaseFirestoreException }
+        ?: causes.firstOrNull { it !is CancellationException }
+        ?: exception
+
+    val authInfoJson = JSONObject().apply {
+        val currentUser = try {
+            FirebaseAuth.getInstance().currentUser
+        } catch (_: Throwable) {
+            null
+        }
+        val providerInfoList = currentUser?.providerData?.map { provider ->
+            JSONObject().apply {
+                put("providerId", provider.providerId)
+                put("email", provider.email)
+            }
+        } ?: emptyList()
+        put("userId", currentUser?.uid)
+        put("email", currentUser?.email)
+        put("emailVerified", currentUser?.isEmailVerified)
+        put("tenantId", currentUser?.tenantId)
+        put("providerInfo", JSONArray(providerInfoList))
+    }
+
+    val jsonString = JSONObject().apply {
+        put("error", rootError.message ?: rootError.toString())
+        put("operationType", operationType.value)
+        put("path", path)
+        put("authInfo", authInfoJson)
+    }.toString()
+
+    Log.e("FirestoreError", "Firestore Error: $jsonString")
+    return jsonString
+}
+
 /**
  * Read-only Cloud Firestore repository for published MS MASIH OTT content.
- * Preserves existing website data: never performs catalog writes or exposes admin actions.
- * Reports NotConfigured honestly if google-services.json or named database ID is missing.
+ *
+ * Kept disabled by default ([firestoreEnabled] = false) until the owner UID and verified
+ * security rules are deployed. When enabled, performs Spark-friendly TTL-gated, incremental
+ * one-time get() fetches (no always-on snapshot listener) and optionally upserts into Room.
  */
 class FirebaseContentRepository(
     private val context: Context,
     private val collectionName: String = FirebaseSchemaAdapter.DEFAULT_CONTENT_COLLECTION,
+    private val firestoreEnabled: Boolean = false,
+    private val catalogDao: CatalogDao? = null,
+    private val getLastSyncMillis: suspend () -> Long = { 0L },
+    private val setLastSyncMillis: suspend (Long) -> Unit = {},
+    private val syncTtlMillis: Long = CatalogSyncPolicy.DEFAULT_SYNC_TTL_MILLIS,
+    private val pageLimit: Long = CatalogSyncPolicy.DEFAULT_SYNC_PAGE_LIMIT,
+    private val clock: () -> Long = { System.currentTimeMillis() },
 ) : ContentRepository {
 
     private val _items = MutableStateFlow<List<CatalogItem>>(emptyList())
@@ -46,7 +119,9 @@ class FirebaseContentRepository(
     private val _backendState = MutableStateFlow<BackendState>(BackendState.Loading)
     override val backendState: StateFlow<BackendState> = _backendState.asStateFlow()
 
-    private var listenerRegistration: ListenerRegistration? = null
+    private val lifecycleLock = Any()
+    private var syncScope: CoroutineScope? = null
+    private var syncJob: Job? = null
 
     private val hasInternetPermission: Boolean =
         context.checkSelfPermission(android.Manifest.permission.INTERNET) == PackageManager.PERMISSION_GRANTED
@@ -66,10 +141,25 @@ class FirebaseContentRepository(
             hasNamedDatabaseId = !namedDatabaseId.isNullOrBlank(),
             activeCollection = collectionName,
             hasInternetPermission = hasInternetPermission,
+            firestoreSyncEnabled = firestoreEnabled,
         )
 
     override fun startListening() {
-        if (listenerRegistration != null) return
+        performSync(force = false)
+    }
+
+    override fun refresh() {
+        performSync(force = true)
+    }
+
+    private fun performSync(force: Boolean) {
+        if (!firestoreEnabled) {
+            _items.value = emptyList()
+            _backendState.value = BackendState.NotConfigured(
+                reason = FIRESTORE_DISABLED_REASON,
+            )
+            return
+        }
 
         val databaseId = namedDatabaseId
         if (!hasGoogleServicesApp || databaseId.isNullOrBlank()) {
@@ -80,72 +170,115 @@ class FirebaseContentRepository(
             return
         }
 
-        _backendState.value = BackendState.Loading
-        try {
-            val firestore = FirebaseFirestore.getInstance(databaseId)
-            listenerRegistration = firestore
-                .collection(collectionName)
-                .whereEqualTo(
-                    FirebaseSchemaAdapter.FIELD_PUBLISH_STATUS,
-                    FirebaseSchemaAdapter.PUBLISHED_VALUE,
-                )
-                .addSnapshotListener { snapshot, error ->
-                    if (error != null) {
-                        Log.e(TAG, "Firestore read error on $collectionName: ${error.code}", error)
-                        _backendState.value = BackendState.Error(
-                            message = error.localizedMessage ?: "Unable to read published content from Firestore.",
-                        )
-                        return@addSnapshotListener
-                    }
+        val scope: CoroutineScope = synchronized(lifecycleLock) {
+            if (syncJob?.isActive == true) return
+            syncScope ?: CoroutineScope(SupervisorJob() + Dispatchers.IO).also {
+                syncScope = it
+            }
+        }
 
-                    val mapped = snapshot?.documents
-                        ?.mapNotNull { doc ->
+        val job = scope.launch {
+            try {
+                val lastSync = getLastSyncMillis()
+                val now = clock()
+                if (!CatalogSyncPolicy.shouldSync(lastSync, now, force = force, ttlMillis = syncTtlMillis)) {
+                    return@launch
+                }
+
+                _backendState.value = BackendState.Loading
+                val firestore = FirebaseFirestore.getInstance(databaseId)
+                var query: Query = firestore
+                    .collection(collectionName)
+                    .whereEqualTo(
+                        FirebaseSchemaAdapter.FIELD_PUBLISH_STATUS,
+                        FirebaseSchemaAdapter.PUBLISHED_VALUE,
+                    )
+                if (lastSync > 0L) {
+                    query = query.whereGreaterThan("updatedAt", Timestamp(Date(lastSync)))
+                }
+                query = query.limit(pageLimit)
+
+                query.get()
+                    .addOnSuccessListener { snapshot ->
+                        val mapped = snapshot.documents
+                            .mapNotNull { doc ->
+                                try {
+                                    doc.toCatalogItemOrNull()
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    Log.w(TAG, "Skipping malformed content doc ${doc.id}", e)
+                                    null
+                                }
+                            }
+                            .sortedByDescending { it.updatedAtMillis }
+
+                        scope.launch {
                             try {
-                                doc.toCatalogItemOrNull()
+                                if (catalogDao != null && mapped.isNotEmpty()) {
+                                    catalogDao.upsertAll(mapped.map { it.toLocalEntity() })
+                                }
+                                val nextWatermark = CatalogSyncPolicy.computeNextWatermark(mapped, lastSync)
+                                val safeWatermark = if (mapped.isNotEmpty() && nextWatermark > 0L) {
+                                    nextWatermark
+                                } else {
+                                    (now - WATERMARK_SKEW_BUFFER_MS).coerceAtLeast(lastSync)
+                                }
+                                setLastSyncMillis(safeWatermark)
+                                _items.value = mapped
+                                _backendState.value = BackendState.Ready(
+                                    itemCount = mapped.size,
+                                    databaseId = databaseId,
+                                    collectionName = collectionName,
+                                )
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                Log.w(TAG, "Skipping malformed content doc ${doc.id}", e)
-                                null
+                                handleFirestoreError(e, FirestoreOperationType.WRITE, collectionName)
+                                _backendState.value = BackendState.Error(
+                                    message = e.localizedMessage ?: "Unable to cache catalog updates locally.",
+                                )
                             }
                         }
-                        ?.sortedByDescending { it.updatedAtMillis }
-                        .orEmpty()
-
-                    _items.value = mapped
-                    _backendState.value = BackendState.Ready(
-                        itemCount = mapped.size,
-                        databaseId = databaseId,
-                        collectionName = collectionName,
-                    )
-                }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to initialize Firestore listener", e)
-            _backendState.value = BackendState.Error(
-                message = e.localizedMessage ?: "Firestore initialization failed.",
-            )
+                    }
+                    .addOnFailureListener { error ->
+                        handleFirestoreError(error, FirestoreOperationType.LIST, collectionName)
+                        _backendState.value = BackendState.Error(
+                            message = error.localizedMessage ?: "Unable to read published content from Firestore.",
+                        )
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                handleFirestoreError(e, FirestoreOperationType.LIST, collectionName)
+                _backendState.value = BackendState.Error(
+                    message = e.localizedMessage ?: "Firestore initialization failed.",
+                )
+            }
+        }
+        synchronized(lifecycleLock) {
+            syncJob = job
         }
     }
 
-    override fun refresh() {
-        stopListening()
-        startListening()
-    }
-
     override fun stopListening() {
-        listenerRegistration?.remove()
-        listenerRegistration = null
+        val jobToCancel: Job?
+        val scopeToCancel: CoroutineScope?
+        synchronized(lifecycleLock) {
+            jobToCancel = syncJob
+            syncJob = null
+            scopeToCancel = syncScope
+            syncScope = null
+        }
+        jobToCancel?.cancel()
+        scopeToCancel?.cancel()
     }
 
     override fun findById(contentId: String): CatalogItem? =
         _items.value.firstOrNull { it.contentId == contentId }
 
     override fun episodesForSeries(seriesId: String): List<CatalogItem> =
-        _items.value
-            .filter { it.seriesId == seriesId }
-            .sortedWith(compareBy({ it.seasonNumber ?: 1 }, { it.episodeNumber ?: 0 }))
+        PlayerPlaybackLogic.orderSeriesEpisodes(_items.value, seriesId)
 
     private fun buildMissingConfigMessage(hasApp: Boolean, dbId: String?): String = when {
         !hasApp && dbId.isNullOrBlank() ->
@@ -158,6 +291,9 @@ class FirebaseContentRepository(
 
     companion object {
         private const val TAG = "ContentRepository"
+        private const val WATERMARK_SKEW_BUFFER_MS = 60_000L
+        internal const val FIRESTORE_DISABLED_REASON =
+            "Cloud Firestore sync is disabled until the authorized Firestore integration phase."
 
         private fun resolveConfiguredDatabaseId(context: Context): String? {
             return try {

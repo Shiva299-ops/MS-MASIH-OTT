@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "MS MASIH OTT"
+rootProject.name = "MS Masih Play"
 
 include(":app")
