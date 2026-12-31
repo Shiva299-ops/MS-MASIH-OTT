@@ -28,6 +28,14 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocalFireDepartment
@@ -88,7 +96,11 @@ import com.example.domain.model.DownloadItem
 import com.example.domain.model.DownloadPolicy
 import com.example.domain.model.NotificationNavigationTarget
 import com.example.domain.model.NotificationPolicy
+import com.example.domain.model.CastAvailabilityState
+import com.example.domain.model.CastSessionHandoffPolicy
 import com.example.domain.model.SmartDiscoveryEngine
+import com.example.ui.components.CastDevicePickerSheet
+import com.example.ui.components.CastMiniControllerBar
 import com.example.ui.components.HeaderNotificationBell
 import com.example.ui.components.MsOfficialHeaderLogo
 import com.example.ui.components.ProfileAvatarBadge
@@ -248,6 +260,9 @@ fun MsMasihApp(
     val isOffline = networkSnapshot.isOffline
     val tvEnv = LocalTvEnvironment.current
     val castState by appContainer.castController.state.collectAsStateWithLifecycle()
+    val castDevices by appContainer.castController.devices.collectAsStateWithLifecycle()
+    val castPlayback by appContainer.castController.playbackState.collectAsStateWithLifecycle()
+    var showGlobalCastPicker by remember { mutableStateOf(false) }
     val tvActivationState by appContainer.tvActivationGateway.state.collectAsStateWithLifecycle()
     val deviceSnapshot by appContainer.deviceSessionRepository.snapshot.collectAsStateWithLifecycle()
 
@@ -650,6 +665,38 @@ fun MsMasihApp(
         )
     }
 
+    if (showGlobalCastPicker && !tvEnv.isTelevision) {
+        CastDevicePickerSheet(
+            castState = castState,
+            devices = castDevices,
+            playbackState = castPlayback,
+            onSelectDevice = { device ->
+                val result = appContainer.castController.connectDevice(device.id, pendingPayload = null)
+                if (result.isFailure) {
+                    val safeMsg = CastSessionHandoffPolicy.sanitizeErrorMessage(result.exceptionOrNull()?.message)
+                    scope.launch { snackbarHostState.showSnackbar(safeMsg) }
+                }
+                showGlobalCastPicker = false
+            },
+            onDisconnect = { appContainer.castController.disconnect() },
+            onRefresh = { appContainer.castController.refreshDevices() },
+            onDismiss = { showGlobalCastPicker = false },
+        )
+    }
+
+    val isOnPlayerRoute = currentRoute.startsWith("player/")
+    val showTopBarCastButton = CastSessionHandoffPolicy.shouldShowTopBarCastButton(
+        castSdkIntegrated = appContainer.castController.isCastSdkIntegrated,
+        castState = castState,
+        isTelevision = tvEnv.isTelevision,
+        isOffline = isOffline,
+    )
+    val showCastMiniController = CastSessionHandoffPolicy.shouldShowMiniController(
+        castPlayback = castPlayback,
+        isTelevision = tvEnv.isTelevision,
+        isOnPlayerRoute = isOnPlayerRoute,
+    )
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -767,6 +814,29 @@ fun MsMasihApp(
                                         modifier = Modifier.padding(end = 10.dp).testTag("offline_profile_avatar_badge"),
                                     )
                                 } else if (isPrimaryTab) {
+                                    if (showTopBarCastButton) {
+                                        IconButton(
+                                            onClick = {
+                                                appContainer.castController.refreshDevices()
+                                                showGlobalCastPicker = true
+                                            },
+                                            modifier = Modifier.testTag("topbar_cast_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (castState is CastAvailabilityState.Connected) {
+                                                    Icons.Rounded.CastConnected
+                                                } else {
+                                                    Icons.Rounded.Cast
+                                                },
+                                                contentDescription = stringResource(R.string.cd_cast),
+                                                tint = when (castState) {
+                                                    is CastAvailabilityState.Connected -> MaterialTheme.colorScheme.primary
+                                                    is CastAvailabilityState.Connecting -> WarningAmber
+                                                    else -> MaterialTheme.colorScheme.onBackground
+                                                },
+                                            )
+                                        }
+                                    }
                                     HeaderNotificationBell(
                                         unreadCount = notificationUiState.unreadCount,
                                         onClick = {
@@ -781,35 +851,61 @@ fun MsMasihApp(
                     }
                 },
                 bottomBar = {
-                    if (!useRail && showBottomBar) {
+                    val showNavBar = !useRail && showBottomBar
+                    if (showNavBar || showCastMiniController) {
                         Column {
-                            HorizontalDivider(
-                                thickness = 0.75.dp,
-                                color = MaterialTheme.colorScheme.outline,
-                            )
-                            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                                PrimaryTabs.forEach { tab ->
-                                    val selected = currentRoute == tab.route
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = {
-                                            navController.navigate(tab.route) {
-                                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            AnimatedVisibility(
+                                visible = showCastMiniController,
+                                enter = slideInVertically { it } + fadeIn(),
+                                exit = slideOutVertically { it } + fadeOut(),
+                            ) {
+                                CastMiniControllerBar(
+                                    playbackState = castPlayback,
+                                    onOpenRemote = {
+                                        val targetId = castPlayback.contentId
+                                        if (!targetId.isNullOrBlank()) {
+                                            navController.navigate(OttRoutes.player(targetId, false)) {
                                                 launchSingleTop = true
-                                                restoreState = true
                                             }
-                                        },
-                                        icon = { Icon(if (selected) tab.selectedIcon else tab.unselectedIcon, contentDescription = stringResource(tab.labelRes)) },
-                                        label = { Text(stringResource(tab.labelRes), maxLines = 1) },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        ),
-                                        modifier = Modifier.testTag(tab.testTag),
-                                    )
+                                        } else {
+                                            appContainer.castController.refreshDevices()
+                                            showGlobalCastPicker = true
+                                        }
+                                    },
+                                    onTogglePlayPause = { appContainer.castController.togglePlayPause() },
+                                    onDisconnect = { appContainer.castController.disconnect() },
+                                    modifier = if (!showNavBar) Modifier.navigationBarsPadding() else Modifier,
+                                )
+                            }
+                            if (showNavBar) {
+                                HorizontalDivider(
+                                    thickness = 0.75.dp,
+                                    color = MaterialTheme.colorScheme.outline,
+                                )
+                                NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                                    PrimaryTabs.forEach { tab ->
+                                        val selected = currentRoute == tab.route
+                                        NavigationBarItem(
+                                            selected = selected,
+                                            onClick = {
+                                                navController.navigate(tab.route) {
+                                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                                    launchSingleTop = true
+                                                    restoreState = true
+                                                }
+                                            },
+                                            icon = { Icon(if (selected) tab.selectedIcon else tab.unselectedIcon, contentDescription = stringResource(tab.labelRes)) },
+                                            label = { Text(stringResource(tab.labelRes), maxLines = 1) },
+                                            colors = NavigationBarItemDefaults.colors(
+                                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            ),
+                                            modifier = Modifier.testTag(tab.testTag),
+                                        )
+                                    }
                                 }
                             }
                         }

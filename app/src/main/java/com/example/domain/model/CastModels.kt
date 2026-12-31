@@ -33,6 +33,23 @@ data class CastMediaPayload(
     val isDrmProtected: Boolean = false,
 )
 
+enum class CastTrackType {
+    TEXT,
+    AUDIO,
+}
+
+/**
+ * Subtitle / closed-caption or audio track reported by the active Google Cast receiver.
+ */
+@Immutable
+data class CastMediaTrack(
+    val id: Long,
+    val type: CastTrackType,
+    val name: String,
+    val language: String = "",
+    val isSelected: Boolean = false,
+)
+
 /**
  * Live synchronized playback state reported by the connected Cast receiver.
  */
@@ -52,7 +69,16 @@ data class CastPlaybackState(
     val durationMs: Long = 0L,
     val errorMessage: String? = null,
     val isCompleted: Boolean = false,
+    val volume: Float = 1f,
+    val isMuted: Boolean = false,
+    val availableTextTracks: List<CastMediaTrack> = emptyList(),
+    val availableAudioTracks: List<CastMediaTrack> = emptyList(),
+    val activeTextTrackId: Long? = null,
+    val activeAudioTrackId: Long? = null,
 ) {
+    val hasSelectableTracks: Boolean
+        get() = availableTextTracks.isNotEmpty() || availableAudioTracks.isNotEmpty()
+
     fun matchesContent(targetContentId: String?): Boolean =
         isConnected && !targetContentId.isNullOrBlank() && contentId == targetContentId
 }
@@ -138,7 +164,7 @@ object CastEligibilityPolicy {
         }
         if (!UrlValidator.isSafeMediaUrl(candidateUrl)) {
             return CastEligibilityResult.Ineligible(
-                "Only authorized HTTPS/HTTP streaming sources can be cast.",
+                "Only authorized HTTPS streaming sources can be cast.",
             )
         }
         if (containsEmbeddedCredentials(candidateUrl)) {
@@ -211,14 +237,66 @@ object CastSessionHandoffPolicy {
         return if (scrubbed.length > 140) fallback else scrubbed.ifBlank { fallback }
     }
 
+    fun clampVolume(volume: Float): Float =
+        if (volume.isNaN()) 0f else volume.coerceIn(0f, 1f)
+
+    fun mergeActiveTrackIds(
+        currentActiveIds: LongArray?,
+        availableTracks: List<CastMediaTrack>,
+        typeToUpdate: CastTrackType,
+        selectedTrackId: Long?,
+    ): LongArray {
+        val idsOfUpdatedType = availableTracks
+            .filter { it.type == typeToUpdate }
+            .map { it.id }
+            .toSet()
+        val preserved = currentActiveIds
+            ?.filter { it !in idsOfUpdatedType }
+            ?.toMutableList()
+            ?: mutableListOf()
+        if (selectedTrackId != null && selectedTrackId in idsOfUpdatedType) {
+            preserved.add(selectedTrackId)
+        }
+        return preserved.distinct().toLongArray()
+    }
+
+    fun resolveRemoteIdleMessage(isError: Boolean, isCanceled: Boolean): String? = when {
+        isError -> "The Cast receiver encountered a playback error. Try again or continue on your phone."
+        isCanceled -> "Cast playback was canceled on the receiving device."
+        else -> null
+    }
+
     fun shouldShowPlayerCastButton(
         castSdkIntegrated: Boolean,
         castState: CastAvailabilityState,
         eligibility: CastEligibilityResult,
+        isTelevision: Boolean = false,
     ): Boolean {
+        if (isTelevision) return false
         if (!castSdkIntegrated || castState is CastAvailabilityState.Unavailable) return false
         if (castState is CastAvailabilityState.Connected || castState is CastAvailabilityState.Connecting) return true
         return eligibility.isEligible
+    }
+
+    fun shouldShowTopBarCastButton(
+        castSdkIntegrated: Boolean,
+        castState: CastAvailabilityState,
+        isTelevision: Boolean,
+        isOffline: Boolean,
+    ): Boolean {
+        if (isTelevision || isOffline) return false
+        if (!castSdkIntegrated || castState is CastAvailabilityState.Unavailable) return false
+        return true
+    }
+
+    fun shouldShowMiniController(
+        castPlayback: CastPlaybackState,
+        isTelevision: Boolean,
+        isOnPlayerRoute: Boolean,
+    ): Boolean {
+        if (isTelevision || isOnPlayerRoute) return false
+        return (castPlayback.isConnected || castPlayback.isConnecting) &&
+            (!castPlayback.contentId.isNullOrBlank() || castPlayback.title.isNotBlank())
     }
 
     fun buildPayload(

@@ -53,6 +53,11 @@ interface CastController {
     fun togglePlayPause() = Unit
     fun seekTo(positionMs: Long) = Unit
     fun seekBy(deltaMs: Long) = Unit
+    fun setVolume(volume: Float) = Unit
+    fun setMuted(muted: Boolean) = Unit
+    fun toggleMute() = Unit
+    fun selectTextTrack(trackId: Long?) = Unit
+    fun selectAudioTrack(trackId: Long) = Unit
     fun clearHandbackEvent() = Unit
     fun clearError() = Unit
     fun disconnect()

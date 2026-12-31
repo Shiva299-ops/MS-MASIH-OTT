@@ -985,18 +985,23 @@ fun VideoPlayerScreen(
             isDrmBlocked = isDrmBlocked,
         )
     }
-    val shouldShowCastButton = remember(castController, activeCastState, castEligibility, errorDetail) {
+    val shouldShowCastButton = remember(castController, activeCastState, castEligibility, errorDetail, isTelevision) {
         errorDetail == null && CastSessionHandoffPolicy.shouldShowPlayerCastButton(
             castSdkIntegrated = castController?.isCastSdkIntegrated == true,
             castState = activeCastState,
             eligibility = castEligibility,
+            isTelevision = isTelevision,
         )
     }
 
-    DisposableEffect(castController) {
-        castController?.startDiscovery()
+    DisposableEffect(castController, isTelevision) {
+        if (!isTelevision) {
+            castController?.startDiscovery()
+        }
         onDispose {
-            castController?.stopDiscovery()
+            if (!isTelevision) {
+                castController?.stopDiscovery()
+            }
         }
     }
 
@@ -1323,8 +1328,17 @@ fun VideoPlayerScreen(
     }
 
     // Sync Cast progress periodically back into Room Watch History / Continue Watching
-    LaunchedEffect(isCastActive, castPlayback.isPlaying, castPlayback.contentId, item?.contentId) {
+    LaunchedEffect(isCastActive, castPlayback.isPlaying, castPlayback.isCompleted, castPlayback.contentId, item?.contentId) {
         if (!isCastActive || item == null) return@LaunchedEffect
+        if (castPlayback.contentId == item.contentId && castPlayback.isCompleted && !isCompleted) {
+            isCompleted = true
+            isPlaying = false
+            controlsVisible = true
+            val endDur = if (castPlayback.durationMs > 0L) castPlayback.durationMs else durationMs
+            positionMs = endDur
+            if (endDur > 0L) durationMs = endDur
+            saveProgressIfValid(endDur, endDur, force = true)
+        }
         var tick = 0
         while (isActive && castPlayback.isConnected) {
             if (castPlayback.contentId == item.contentId) {
@@ -1739,10 +1753,16 @@ fun VideoPlayerScreen(
                     onSeekBy = { delta -> castController.seekBy(delta) },
                     onDisconnect = { castController.disconnect() },
                     onOpenDevicePicker = {
-                        castController.refreshDevices()
-                        showCastPicker = true
+                        if (!isTelevision) {
+                            castController.refreshDevices()
+                            showCastPicker = true
+                        }
                     },
                     formatTimeMs = ::formatMs,
+                    onVolumeChange = { level -> castController.setVolume(level) },
+                    onToggleMute = { castController.toggleMute() },
+                    onSelectTextTrack = { trackId -> castController.selectTextTrack(trackId) },
+                    onSelectAudioTrack = { trackId -> castController.selectAudioTrack(trackId) },
                 )
             }
             isPreviewMode -> {
@@ -1889,31 +1909,39 @@ fun VideoPlayerScreen(
         }
 
         // End-of-Playback: 5-second Auto Play Countdown (series) or Replay / Next / Previous Prompt
-        if (!isCastActive) {
-            when (endPlaybackUiState) {
-                EndPlaybackUiState.COUNTDOWN -> {
-                    if (validNextEpisode != null) {
-                        NextEpisodeCountdownOverlay(
-                            nextEpisode = validNextEpisode,
-                            secondsRemaining = countdownSeconds,
-                            onPlayNow = { switchToEpisode(validNextEpisode, isNext = true) },
-                            onCancel = { countdownCancelled = true },
-                            modifier = Modifier.align(Alignment.Center),
-                        )
-                    }
-                }
-                EndPlaybackUiState.COMPLETED -> {
-                    PlaybackCompletedOverlay(
+        // Works for both local ExoPlayer and active Chromecast sessions.
+        when (endPlaybackUiState) {
+            EndPlaybackUiState.COUNTDOWN -> {
+                if (validNextEpisode != null) {
+                    NextEpisodeCountdownOverlay(
                         nextEpisode = validNextEpisode,
-                        previousEpisode = validPreviousEpisode,
-                        onReplay = { replayFromStart() },
-                        onPlayNext = validNextEpisode?.let { { ep -> switchToEpisode(ep, isNext = true) } },
-                        onPlayPrevious = validPreviousEpisode?.let { { ep -> switchToEpisode(ep, isNext = false) } },
+                        secondsRemaining = countdownSeconds,
+                        onPlayNow = { switchToEpisode(validNextEpisode, isNext = true) },
+                        onCancel = { countdownCancelled = true },
                         modifier = Modifier.align(Alignment.Center),
                     )
                 }
-                EndPlaybackUiState.HIDDEN -> Unit
             }
+            EndPlaybackUiState.COMPLETED -> {
+                PlaybackCompletedOverlay(
+                    nextEpisode = validNextEpisode,
+                    previousEpisode = validPreviousEpisode,
+                    onReplay = {
+                        if (isCastActive) {
+                            isCompleted = false
+                            countdownCancelled = false
+                            castController?.seekTo(0L)
+                            castController?.play()
+                        } else {
+                            replayFromStart()
+                        }
+                    },
+                    onPlayNext = validNextEpisode?.let { { ep -> switchToEpisode(ep, isNext = true) } },
+                    onPlayPrevious = validPreviousEpisode?.let { { ep -> switchToEpisode(ep, isNext = false) } },
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+            EndPlaybackUiState.HIDDEN -> Unit
         }
 
         // Transient non-blocking Cast handback notice (e.g. connection lost)
@@ -2304,7 +2332,7 @@ fun VideoPlayerScreen(
         )
     }
 
-    if (showCastPicker && castController != null) {
+    if (showCastPicker && !isTelevision && castController != null) {
         CastDevicePickerSheet(
             castState = activeCastState,
             devices = castDevices,

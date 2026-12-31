@@ -12,13 +12,17 @@ import com.example.domain.model.CastDeviceInfo
 import com.example.domain.model.CastHandbackEvent
 import com.example.domain.model.CastHandbackReason
 import com.example.domain.model.CastMediaPayload
+import com.example.domain.model.CastMediaTrack
 import com.example.domain.model.CastPlaybackState
 import com.example.domain.model.CastSessionHandoffPolicy
+import com.example.domain.model.CastTrackType
+import com.google.android.gms.cast.Cast
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadRequestData
 import com.google.android.gms.cast.MediaMetadata
 import com.google.android.gms.cast.MediaSeekOptions
 import com.google.android.gms.cast.MediaStatus
+import com.google.android.gms.cast.MediaTrack
 import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManagerListener
@@ -36,8 +40,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Official Google Cast SDK controller backed by Media3 Cast's DefaultCastOptionsProvider,
@@ -81,6 +88,12 @@ class GoogleCastController(
     private var isUserDisconnecting = AtomicBoolean(false)
     private var handbackEmittedForSession = AtomicBoolean(false)
     private val eventIdCounter = AtomicLong(0L)
+
+    private val castVolumeListener = object : Cast.Listener() {
+        override fun onVolumeChanged() {
+            syncVolumeState()
+        }
+    }
 
     private val remoteMediaCallback = object : RemoteMediaClient.Callback() {
         override fun onStatusUpdated() {
@@ -188,6 +201,32 @@ class GoogleCastController(
             block()
         } else {
             mainHandler.post(block)
+        }
+    }
+
+    private fun runOnMainForResult(timeoutMs: Long = 1_500L, block: () -> Result<Unit>): Result<Unit> {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            return block()
+        }
+        val latch = CountDownLatch(1)
+        val outcomeRef = AtomicReference<Result<Unit>>()
+        val posted = mainHandler.post {
+            try {
+                outcomeRef.set(block())
+            } catch (err: Throwable) {
+                outcomeRef.set(Result.failure(err))
+            } finally {
+                latch.countDown()
+            }
+        }
+        if (!posted) {
+            return Result.failure(IllegalStateException("Could not dispatch Cast request to the main thread."))
+        }
+        val completed = runCatching { latch.await(timeoutMs, TimeUnit.MILLISECONDS) }.getOrDefault(false)
+        return if (completed) {
+            outcomeRef.get() ?: Result.failure(IllegalStateException("Cast request returned no result."))
+        } else {
+            Result.failure(IllegalStateException("Cast request timed out. Please try again."))
         }
     }
 
@@ -303,14 +342,8 @@ class GoogleCastController(
         return connectDevice(match.id)
     }
 
-    override fun connectDevice(deviceId: String, pendingPayload: CastMediaPayload?): Result<Unit> {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            var outcome: Result<Unit> = Result.success(Unit)
-            mainHandler.post { outcome = connectDeviceInternal(deviceId, pendingPayload) }
-            return outcome
-        }
-        return connectDeviceInternal(deviceId, pendingPayload)
-    }
+    override fun connectDevice(deviceId: String, pendingPayload: CastMediaPayload?): Result<Unit> =
+        runOnMainForResult { connectDeviceInternal(deviceId, pendingPayload) }
 
     private fun connectDeviceInternal(deviceId: String, pendingPayload: CastMediaPayload?): Result<Unit> {
         if (!ensureInitialized()) {
@@ -343,14 +376,8 @@ class GoogleCastController(
         }
     }
 
-    override fun loadMedia(payload: CastMediaPayload): Result<Unit> {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            pendingMediaPayload = payload
-            mainHandler.post { loadMediaInternal(payload) }
-            return Result.success(Unit)
-        }
-        return loadMediaInternal(payload)
-    }
+    override fun loadMedia(payload: CastMediaPayload): Result<Unit> =
+        runOnMainForResult { loadMediaInternal(payload) }
 
     private fun loadMediaInternal(payload: CastMediaPayload): Result<Unit> {
         val remoteClient = activeRemoteClient ?: castContext?.sessionManager?.currentCastSession?.remoteMediaClient
@@ -471,6 +498,76 @@ class GoogleCastController(
         seekTo(CastSessionHandoffPolicy.seekBy(current, deltaMs, duration))
     }
 
+    override fun setVolume(volume: Float) {
+        val clamped = CastSessionHandoffPolicy.clampVolume(volume)
+        _playbackState.update { it.copy(volume = clamped, isMuted = clamped <= 0.001f) }
+        runOnMain {
+            val session = activeCastSession ?: return@runOnMain
+            runCatching {
+                session.volume = clamped.toDouble()
+                if (clamped > 0.001f && session.isMute) {
+                    session.isMute = false
+                }
+            }
+        }
+    }
+
+    override fun setMuted(muted: Boolean) {
+        _playbackState.update { it.copy(isMuted = muted) }
+        runOnMain {
+            val session = activeCastSession ?: return@runOnMain
+            runCatching { session.isMute = muted }
+        }
+    }
+
+    override fun toggleMute() {
+        setMuted(!_playbackState.value.isMuted)
+    }
+
+    override fun selectTextTrack(trackId: Long?) {
+        updateReceiverTrack(CastTrackType.TEXT, trackId)
+    }
+
+    override fun selectAudioTrack(trackId: Long) {
+        updateReceiverTrack(CastTrackType.AUDIO, trackId)
+    }
+
+    private fun updateReceiverTrack(type: CastTrackType, selectedTrackId: Long?) {
+        runOnMain {
+            val client = activeRemoteClient ?: return@runOnMain
+            val state = _playbackState.value
+            val allTracks = state.availableTextTracks + state.availableAudioTracks
+            val merged = CastSessionHandoffPolicy.mergeActiveTrackIds(
+                currentActiveIds = client.mediaStatus?.activeTrackIds,
+                availableTracks = allTracks,
+                typeToUpdate = type,
+                selectedTrackId = selectedTrackId,
+            )
+            _playbackState.update { current ->
+                when (type) {
+                    CastTrackType.TEXT -> current.copy(
+                        activeTextTrackId = selectedTrackId,
+                        availableTextTracks = current.availableTextTracks.map { it.copy(isSelected = it.id == selectedTrackId) },
+                    )
+                    CastTrackType.AUDIO -> current.copy(
+                        activeAudioTrackId = selectedTrackId,
+                        availableAudioTracks = current.availableAudioTracks.map { it.copy(isSelected = it.id == selectedTrackId) },
+                    )
+                }
+            }
+            runCatching {
+                client.setActiveMediaTracks(merged).setResultCallback { result ->
+                    if (!result.status.isSuccess) {
+                        val msg = CastSessionHandoffPolicy.sanitizeErrorMessage("Could not switch Cast track on receiver.")
+                        _playbackState.update { it.copy(errorMessage = msg) }
+                    } else {
+                        syncRemoteMediaState()
+                    }
+                }
+            }
+        }
+    }
+
     override fun disconnect() {
         runOnMain {
             isUserDisconnecting.set(true)
@@ -498,7 +595,13 @@ class GoogleCastController(
     }
 
     private fun attachCastSession(session: CastSession) {
+        activeCastSession?.let { previous ->
+            if (previous != session) {
+                runCatching { previous.removeCastListener(castVolumeListener) }
+            }
+        }
         activeCastSession = session
+        runCatching { session.addCastListener(castVolumeListener) }
         activeRemoteClient?.unregisterCallback(remoteMediaCallback)
         val client = session.remoteMediaClient
         activeRemoteClient = client
@@ -516,6 +619,7 @@ class GoogleCastController(
                 errorMessage = null,
             )
         }
+        syncVolumeState()
         startProgressPolling()
         syncRemoteMediaState()
         updateDiscoveredRoutes()
@@ -531,6 +635,9 @@ class GoogleCastController(
         val lastContentId = activeContentId ?: _playbackState.value.contentId
 
         activeRemoteClient?.unregisterCallback(remoteMediaCallback)
+        activeCastSession?.let { previous ->
+            runCatching { previous.removeCastListener(castVolumeListener) }
+        }
         activeRemoteClient = null
         activeCastSession = null
         pendingMediaPayload = null
@@ -547,6 +654,18 @@ class GoogleCastController(
 
         _playbackState.value = CastPlaybackState()
         activeContentId = null
+    }
+
+    private fun syncVolumeState() {
+        val session = activeCastSession ?: return
+        val remoteVolume = runCatching { CastSessionHandoffPolicy.clampVolume(session.volume.toFloat()) }.getOrNull()
+        val remoteMute = runCatching { session.isMute }.getOrNull()
+        _playbackState.update { current ->
+            current.copy(
+                volume = remoteVolume ?: current.volume,
+                isMuted = remoteMute ?: current.isMuted,
+            )
+        }
     }
 
     private fun captureLatestRemotePosition() {
@@ -583,11 +702,45 @@ class GoogleCastController(
         val metadata = mediaInfo?.metadata
 
         val playerState = status?.playerState ?: MediaStatus.PLAYER_STATE_UNKNOWN
+        val idleReason = status?.idleReason ?: MediaStatus.IDLE_REASON_NONE
         val isPlaying = playerState == MediaStatus.PLAYER_STATE_PLAYING
         val isBuffering = playerState == MediaStatus.PLAYER_STATE_BUFFERING ||
             playerState == MediaStatus.PLAYER_STATE_LOADING
         val isEnded = playerState == MediaStatus.PLAYER_STATE_IDLE &&
-            status?.idleReason == MediaStatus.IDLE_REASON_FINISHED
+            idleReason == MediaStatus.IDLE_REASON_FINISHED
+        val idleError = if (playerState == MediaStatus.PLAYER_STATE_IDLE) {
+            CastSessionHandoffPolicy.resolveRemoteIdleMessage(
+                isError = idleReason == MediaStatus.IDLE_REASON_ERROR,
+                isCanceled = idleReason == MediaStatus.IDLE_REASON_CANCELED,
+            )
+        } else {
+            null
+        }
+
+        val activeIds = status?.activeTrackIds?.toSet().orEmpty()
+        val rawTracks = mediaInfo?.mediaTracks.orEmpty()
+        val textTracks = rawTracks
+            .filter { it.type == MediaTrack.TYPE_TEXT }
+            .map { track ->
+                CastMediaTrack(
+                    id = track.id,
+                    type = CastTrackType.TEXT,
+                    name = track.name.orEmpty().ifBlank { track.language.orEmpty().uppercase().ifBlank { "Subtitles ${track.id}" } },
+                    language = track.language.orEmpty(),
+                    isSelected = track.id in activeIds,
+                )
+            }
+        val audioTracks = rawTracks
+            .filter { it.type == MediaTrack.TYPE_AUDIO }
+            .map { track ->
+                CastMediaTrack(
+                    id = track.id,
+                    type = CastTrackType.AUDIO,
+                    name = track.name.orEmpty().ifBlank { track.language.orEmpty().uppercase().ifBlank { "Audio ${track.id}" } },
+                    language = track.language.orEmpty(),
+                    isSelected = track.id in activeIds,
+                )
+            }
 
         val remotePos = client.approximateStreamPosition.coerceAtLeast(0L)
         val remoteDur = client.streamDuration.coerceAtLeast(0L)
@@ -595,6 +748,7 @@ class GoogleCastController(
         val remoteSubtitle = metadata?.getString(MediaMetadata.KEY_SUBTITLE).orEmpty()
         val remoteArtwork = metadata?.images?.firstOrNull()?.url?.toString().orEmpty()
 
+        syncVolumeState()
         _playbackState.update { current ->
             val resolvedDuration = if (remoteDur > 0L) remoteDur else current.durationMs
             val resolvedPosition = CastSessionHandoffPolicy.clampPositionMs(
@@ -612,6 +766,11 @@ class GoogleCastController(
                 isCompleted = isEnded,
                 positionMs = resolvedPosition,
                 durationMs = resolvedDuration,
+                errorMessage = idleError ?: if (isPlaying || isBuffering) null else current.errorMessage,
+                availableTextTracks = textTracks,
+                availableAudioTracks = audioTracks,
+                activeTextTrackId = textTracks.firstOrNull { it.isSelected }?.id,
+                activeAudioTrackId = audioTracks.firstOrNull { it.isSelected }?.id,
             )
         }
     }
@@ -621,6 +780,9 @@ class GoogleCastController(
         stopDiscovery()
         runOnMain {
             activeRemoteClient?.unregisterCallback(remoteMediaCallback)
+            activeCastSession?.let { previous ->
+                runCatching { previous.removeCastListener(castVolumeListener) }
+            }
             castContext?.sessionManager?.removeSessionManagerListener(sessionListener, CastSession::class.java)
             activeRemoteClient = null
             activeCastSession = null
