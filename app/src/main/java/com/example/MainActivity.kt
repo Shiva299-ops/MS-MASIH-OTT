@@ -77,6 +77,12 @@ class MainActivity : ComponentActivity() {
         if (intent == null) return null
         val notifId = intent.getStringExtra(MsMasihNotificationManager.EXTRA_NOTIFICATION_ID)
         val contentId = intent.getStringExtra(MsMasihNotificationManager.EXTRA_CONTENT_ID)
+        val rawType = intent.getStringExtra(MsMasihNotificationManager.EXTRA_NOTIFICATION_TYPE)
+        val notificationType = rawType?.takeIf { it.isNotBlank() }?.let {
+            com.example.domain.model.NotificationType.fromRaw(it)
+        }
+        val resumePlayback = intent.getBooleanExtra(MsMasihNotificationManager.EXTRA_RESUME_PLAYBACK, false) ||
+            notificationType == com.example.domain.model.NotificationType.CONTINUE_WATCHING
         val openCenter = intent.getBooleanExtra(MsMasihNotificationManager.EXTRA_OPEN_NOTIFICATION_CENTER, false)
         val openDownloads = intent.getBooleanExtra(com.example.data.downloads.Media3DownloadEngine.EXTRA_OPEN_DOWNLOADS, false)
         if (notifId.isNullOrBlank() && contentId.isNullOrBlank() && !openCenter && !openDownloads) return null
@@ -86,6 +92,8 @@ class MainActivity : ComponentActivity() {
             isKidsEligible = intent.getBooleanExtra(MsMasihNotificationManager.EXTRA_IS_KIDS_ELIGIBLE, false),
             openCenter = openCenter,
             openDownloads = openDownloads,
+            notificationType = notificationType,
+            resumePlayback = resumePlayback,
         )
     }
 

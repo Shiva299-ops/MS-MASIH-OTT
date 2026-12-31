@@ -145,6 +145,8 @@ data class PendingNotificationTap(
     val isKidsEligible: Boolean,
     val openCenter: Boolean,
     val openDownloads: Boolean = false,
+    val notificationType: com.example.domain.model.NotificationType? = null,
+    val resumePlayback: Boolean = false,
 )
 
 object OttRoutes {
@@ -409,19 +411,41 @@ fun MsMasihApp(
             }
         } else {
             tap.notificationId?.let { notificationViewModel.markAsRead(it) }
-            val targetId = tap.contentId
-            if (!targetId.isNullOrBlank()) {
-                val availableIds = shellCatalogItems.map { it.contentId }.toSet()
-                if (availableIds.isEmpty() || targetId in availableIds) {
-                    navController.navigate(OttRoutes.detail(targetId)) {
+            val availableIds = shellCatalogItems.map { it.contentId }.toSet()
+            val resumableIds = homeUiState.continueWatching.map { it.contentId }.toSet()
+            when (
+                val target = NotificationPolicy.resolvePendingTap(
+                    contentId = tap.contentId,
+                    notificationType = tap.notificationType,
+                    resumePlayback = tap.resumePlayback,
+                    availableContentIds = availableIds,
+                    resumableContentIds = resumableIds,
+                )
+            ) {
+                is NotificationNavigationTarget.ResumePlayback -> {
+                    navController.navigate(OttRoutes.player(target.contentId, isTrailer = false)) {
                         launchSingleTop = true
                     }
-                } else {
-                    snackbarHostState.showSnackbar(context.getString(R.string.notif_content_unavailable))
                 }
-            } else if (!isOffline) {
-                navController.navigate(OttRoutes.NOTIFICATIONS) {
-                    launchSingleTop = true
+                is NotificationNavigationTarget.OpenContentDetail -> {
+                    navController.navigate(OttRoutes.detail(target.contentId)) {
+                        launchSingleTop = true
+                    }
+                }
+                is NotificationNavigationTarget.UnavailableContent -> {
+                    snackbarHostState.showSnackbar(target.message)
+                    if (!isOffline) {
+                        navController.navigate(OttRoutes.NOTIFICATIONS) {
+                            launchSingleTop = true
+                        }
+                    }
+                }
+                NotificationNavigationTarget.StayInInbox -> {
+                    if (!isOffline) {
+                        navController.navigate(OttRoutes.NOTIFICATIONS) {
+                            launchSingleTop = true
+                        }
+                    }
                 }
             }
         }

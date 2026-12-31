@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Devices
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.MailOutline
+import androidx.compose.material.icons.rounded.MarkEmailUnread
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
@@ -36,6 +38,8 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -356,6 +360,16 @@ fun TvDownloadsScreen(
 /**
  * TV-friendly Notification Center reusing NotificationViewModel & Room notification_preferences.
  */
+private val TvPrimaryNotificationCategories = listOf(
+    com.example.domain.model.NotificationType.NEW_MOVIE,
+    com.example.domain.model.NotificationType.NEW_SERIES,
+    com.example.domain.model.NotificationType.NEW_EPISODE,
+    com.example.domain.model.NotificationType.CONTINUE_WATCHING,
+    com.example.domain.model.NotificationType.ANNOUNCEMENT,
+    com.example.domain.model.NotificationType.CONTENT_UPDATE,
+    com.example.domain.model.NotificationType.ACCOUNT_IMPORTANT,
+)
+
 @Composable
 fun TvNotificationsScreen(
     state: NotificationCenterUiState,
@@ -367,7 +381,12 @@ fun TvNotificationsScreen(
     onOpenTarget: (String) -> Unit,
     onUpdatePreferences: ((ProfileNotificationPreferences) -> ProfileNotificationPreferences) -> Unit,
     modifier: Modifier = Modifier,
+    onMarkAsUnread: (String) -> Unit = {},
     onSelectReadFilter: (com.example.domain.model.NotificationReadFilter) -> Unit = {},
+    onSelectCategory: (com.example.domain.model.NotificationType?) -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onOpenReminderContent: (String) -> Unit = onOpenTarget,
+    onCancelReminder: (com.example.data.local.ComingSoonReminderEntity) -> Unit = {},
     onDismissError: () -> Unit = {},
     onNotificationSelected: ((com.example.domain.model.AppNotification) -> Unit)? = null,
 ) {
@@ -433,9 +452,12 @@ fun TvNotificationsScreen(
             )
         }
 
-        // Read state filter pills + Mark All Read / Clear All actions
+        // Read state filter pills + Mark All Read / Clear All / Notification Settings actions
         item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.testTag("tv_notif_read_filter_row"),
+            ) {
                 items(com.example.domain.model.NotificationReadFilter.entries) { filter ->
                     val count = when (filter) {
                         com.example.domain.model.NotificationReadFilter.ALL -> state.notifications.size
@@ -447,6 +469,14 @@ fun TvNotificationsScreen(
                         selected = state.selectedReadFilter == filter,
                         onClick = { onSelectReadFilter(filter) },
                         testTag = "tv_notif_filter_${filter.name.lowercase()}",
+                    )
+                }
+                item {
+                    TvActionChip(
+                        label = "Settings",
+                        icon = Icons.Rounded.Settings,
+                        onClick = onOpenSettings,
+                        testTag = "tv_notif_open_settings",
                     )
                 }
                 if (state.unreadCount > 0) {
@@ -468,6 +498,31 @@ fun TvNotificationsScreen(
                             testTag = "tv_notif_clear_all",
                         )
                     }
+                }
+            }
+        }
+
+        // Category filter pills
+        item {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.testTag("tv_notif_category_filter_row"),
+            ) {
+                item {
+                    TvFilterPill(
+                        label = "All Categories",
+                        selected = state.selectedCategory == null,
+                        onClick = { onSelectCategory(null) },
+                        testTag = "tv_notif_category_all",
+                    )
+                }
+                items(TvPrimaryNotificationCategories) { category ->
+                    TvFilterPill(
+                        label = category.label,
+                        selected = state.selectedCategory == category,
+                        onClick = { onSelectCategory(category) },
+                        testTag = "tv_notif_category_${category.raw.lowercase()}",
+                    )
                 }
             }
         }
@@ -494,12 +549,15 @@ fun TvNotificationsScreen(
             visibleNotifications.isEmpty() -> {
                 val emptyTitle = when {
                     state.notifications.isEmpty() -> "You're all caught up"
+                    state.selectedCategory != null -> "No matching notifications"
                     state.selectedReadFilter == com.example.domain.model.NotificationReadFilter.UNREAD -> "No unread notifications"
                     else -> "No read notifications"
                 }
                 val emptyMessage = when {
                     state.notifications.isEmpty() ->
                         "Release alerts, reminders, and announcements appear here once recorded on this device or synced from the live backend."
+                    state.selectedCategory != null ->
+                        "No notifications match the selected category filter."
                     state.selectedReadFilter == com.example.domain.model.NotificationReadFilter.UNREAD ->
                         "All of your saved notifications have been read."
                     else ->
@@ -615,6 +673,13 @@ fun TvNotificationsScreen(
                                         onClick = { onMarkAsRead(notif.notificationId) },
                                         testTag = "tv_notif_mark_read_${notif.notificationId}",
                                     )
+                                } else {
+                                    TvActionChip(
+                                        label = "Unread",
+                                        icon = Icons.Rounded.MarkEmailUnread,
+                                        onClick = { onMarkAsUnread(notif.notificationId) },
+                                        testTag = "tv_notif_mark_unread_${notif.notificationId}",
+                                    )
                                 }
                                 TvActionChip(
                                     label = "Delete",
@@ -624,6 +689,66 @@ fun TvNotificationsScreen(
                                 )
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // Saved Coming Soon Reminders section
+        if (state.savedReminders.isNotEmpty()) {
+            item {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Saved Coming Soon Reminders",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MetallicSilver,
+                    modifier = Modifier.testTag("tv_notif_reminders_header"),
+                )
+            }
+            items(state.savedReminders, key = { "tv_rem_${it.profileId}:${it.contentId}" }) { reminder ->
+                val dateText = reminder.expectedReleaseDateMillis?.let { millis ->
+                    val fmt = java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.getDefault())
+                    "Scheduled for ${fmt.format(java.util.Date(millis))}"
+                } ?: "Saved locally · Release date TBA"
+                Surface(
+                    color = GraphiteNavy,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, NavyDivider),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .tvFocusHighlight(shape = RoundedCornerShape(14.dp), focusedScale = 1.01f)
+                        .clickable { onOpenReminderContent(reminder.contentId) }
+                        .testTag("tv_notif_reminder_${reminder.contentId}"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            tint = LogoBlueHighlight,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = reminder.title,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MetallicSilver,
+                            )
+                            Text(
+                                text = dateText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SoftSilver,
+                            )
+                        }
+                        TvActionChip(
+                            label = "Cancel",
+                            icon = Icons.Rounded.Close,
+                            onClick = { onCancelReminder(reminder) },
+                            testTag = "tv_notif_cancel_reminder_${reminder.contentId}",
+                        )
                     }
                 }
             }
@@ -641,6 +766,138 @@ fun TvNotificationsScreen(
             },
             onDismiss = { confirmClear = false },
         )
+    }
+}
+
+/**
+ * Dedicated Android TV Notification Settings screen matching all 9 category toggles on mobile.
+ * Reuses NotificationViewModel & shared Room notification_preferences.
+ */
+@Composable
+fun TvNotificationSettingsScreen(
+    state: NotificationCenterUiState,
+    onBack: () -> Unit,
+    onUpdatePreferences: ((ProfileNotificationPreferences) -> ProfileNotificationPreferences) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val prefs = state.preferences
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("tv_notification_settings_screen"),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            TvSubScreenHeader(
+                title = "Notification Settings",
+                subtitle = "Shared with mobile preferences · Stored locally on this device",
+                onBack = onBack,
+                testTag = "tv_notification_settings",
+            )
+        }
+
+        item {
+            TvSwitchRow(
+                title = "All Notifications",
+                subtitle = "Master control for content and reminder notifications",
+                checked = prefs.masterEnabled,
+                onCheckedChange = { enabled -> onUpdatePreferences { it.copy(masterEnabled = enabled) } },
+                testTag = "tv_toggle_notif_master",
+            )
+        }
+
+        item {
+            TvSwitchRow(
+                title = "New Movie Alerts",
+                subtitle = "When new production movies are published",
+                checked = prefs.newMoviesEnabled && prefs.masterEnabled,
+                enabled = prefs.masterEnabled,
+                onCheckedChange = { onUpdatePreferences { p -> p.copy(newMoviesEnabled = it) } },
+                testTag = "tv_toggle_notif_movies",
+            )
+        }
+        item {
+            TvSwitchRow(
+                title = "New Series Alerts",
+                subtitle = "When new series premiere in the catalog",
+                checked = prefs.newSeriesEnabled && prefs.masterEnabled,
+                enabled = prefs.masterEnabled,
+                onCheckedChange = { onUpdatePreferences { p -> p.copy(newSeriesEnabled = it) } },
+                testTag = "tv_toggle_notif_series",
+            )
+        }
+        item {
+            TvSwitchRow(
+                title = "New Episode Alerts",
+                subtitle = "New episodes for series saved in My List",
+                checked = prefs.newEpisodesEnabled && prefs.masterEnabled,
+                enabled = prefs.masterEnabled,
+                onCheckedChange = { onUpdatePreferences { p -> p.copy(newEpisodesEnabled = it) } },
+                testTag = "tv_toggle_notif_episodes",
+            )
+        }
+        item {
+            TvSwitchRow(
+                title = "Coming Soon Reminders",
+                subtitle = "Local alerts on verified release dates",
+                checked = prefs.comingSoonEnabled && prefs.masterEnabled,
+                enabled = prefs.masterEnabled,
+                onCheckedChange = { onUpdatePreferences { p -> p.copy(comingSoonEnabled = it) } },
+                testTag = "tv_toggle_notif_coming_soon",
+            )
+        }
+        item {
+            TvSwitchRow(
+                title = "My List Updates",
+                subtitle = "Availability updates for saved watchlist items",
+                checked = prefs.myListUpdatesEnabled && prefs.masterEnabled,
+                enabled = prefs.masterEnabled,
+                onCheckedChange = { onUpdatePreferences { p -> p.copy(myListUpdatesEnabled = it) } },
+                testTag = "tv_toggle_notif_my_list",
+            )
+        }
+        item {
+            TvSwitchRow(
+                title = "Continue Watching Reminders",
+                subtitle = "One reminder 24h after pausing an unfinished title",
+                checked = prefs.continueWatchingEnabled && prefs.masterEnabled,
+                enabled = prefs.masterEnabled,
+                onCheckedChange = { onUpdatePreferences { p -> p.copy(continueWatchingEnabled = it) } },
+                testTag = "tv_toggle_notif_continue",
+            )
+        }
+        item {
+            TvSwitchRow(
+                title = "Content Updates",
+                subtitle = "Audio, subtitle, video quality, and catalog updates",
+                checked = prefs.contentUpdatesEnabled && prefs.masterEnabled,
+                enabled = prefs.masterEnabled,
+                onCheckedChange = { onUpdatePreferences { p -> p.copy(contentUpdatesEnabled = it) } },
+                testTag = "tv_toggle_notif_content_updates",
+            )
+        }
+        item {
+            TvSwitchRow(
+                title = "Platform Announcements",
+                subtitle = "Service notices and official MS Masih Play updates",
+                checked = prefs.announcementsEnabled && prefs.masterEnabled,
+                enabled = prefs.masterEnabled,
+                onCheckedChange = { onUpdatePreferences { p -> p.copy(announcementsEnabled = it) } },
+                testTag = "tv_toggle_notif_announcements",
+            )
+        }
+        item {
+            TvSwitchRow(
+                title = "Important Account Alerts",
+                subtitle = "Critical account and security notices (active even if content alerts are muted)",
+                checked = prefs.accountNotificationsEnabled,
+                enabled = true,
+                onCheckedChange = { onUpdatePreferences { p -> p.copy(accountNotificationsEnabled = it) } },
+                testTag = "tv_toggle_notif_account_important",
+            )
+        }
     }
 }
 
@@ -1333,15 +1590,16 @@ private fun TvSwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     testTag: String,
+    enabled: Boolean = true,
 ) {
     Surface(
-        color = GraphiteNavy,
+        color = GraphiteNavy.copy(alpha = if (enabled) 1f else 0.65f),
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, NavyDivider),
         modifier = Modifier
             .fillMaxWidth()
             .tvFocusHighlight(shape = RoundedCornerShape(14.dp), focusedScale = 1.01f)
-            .clickable { onCheckedChange(!checked) }
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
             .testTag(testTag),
     ) {
         Row(
@@ -1350,11 +1608,20 @@ private fun TvSwitchRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = MetallicSilver)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = SoftSilver)
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (enabled) MetallicSilver else MetallicSilver.copy(alpha = 0.55f),
+                )
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (enabled) SoftSilver else SoftSilver.copy(alpha = 0.5f),
+                )
             }
             Switch(
                 checked = checked,
+                enabled = enabled,
                 onCheckedChange = onCheckedChange,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = PureCrispWhite,

@@ -40,6 +40,8 @@ enum class TvProfileSubScreen(val routeKey: String, val label: String) {
     DOWNLOADS("tv_downloads", "Downloads"),
     WATCH_HISTORY("tv_watch_history", "Watch History"),
     NOTIFICATIONS("tv_notifications", "Notifications"),
+    NOTIFICATION_SETTINGS("tv_notification_settings", "Notification Settings"),
+    ACCOUNT("tv_account", "Account & Sign In"),
     HELP_SUPPORT("tv_help_support", "Help & Support"),
     PLAYBACK_REPORTS("tv_playback_reports", "Playback Reports"),
     CONTACT_SUPPORT("tv_contact_support", "Contact Support"),

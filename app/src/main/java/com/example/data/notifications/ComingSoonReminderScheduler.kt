@@ -43,6 +43,8 @@ object MsMasihNotificationManager {
     const val EXTRA_POSTER_URL = "extra_poster_url"
     const val EXTRA_IS_KIDS_ELIGIBLE = "extra_is_kids_eligible"
     const val EXTRA_OPEN_NOTIFICATION_CENTER = "extra_open_notification_center"
+    const val EXTRA_NOTIFICATION_TYPE = "extra_notification_type"
+    const val EXTRA_RESUME_PLAYBACK = "extra_resume_playback"
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -137,7 +139,12 @@ object MsMasihNotificationManager {
             putExtra(EXTRA_PROFILE_ID, notification.profileId)
             putExtra(EXTRA_CONTENT_ID, notification.targetContentId ?: notification.targetSeriesId)
             putExtra(EXTRA_IS_KIDS_ELIGIBLE, notification.isKidsEligible)
-            putExtra(EXTRA_OPEN_NOTIFICATION_CENTER, notification.targetContentId.isNullOrBlank())
+            putExtra(EXTRA_OPEN_NOTIFICATION_CENTER, notification.targetContentId.isNullOrBlank() && notification.targetSeriesId.isNullOrBlank())
+            putExtra(EXTRA_NOTIFICATION_TYPE, notification.type.raw)
+            putExtra(
+                EXTRA_RESUME_PLAYBACK,
+                notification.type == NotificationType.CONTINUE_WATCHING && !notification.targetContentId.isNullOrBlank(),
+            )
         }
         val contentPendingIntent = PendingIntent.getActivity(
             context,

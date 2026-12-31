@@ -83,6 +83,8 @@ fun AccountActivationScreen(
     authState: AuthUiState = AuthUiState(),
     onSignInWithGoogle: () -> Unit = {},
     onSignOut: () -> Unit = {},
+    showSetupAction: Boolean = true,
+    showTvActivationPreviewAction: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val authNotes = listOf(
@@ -300,21 +302,25 @@ fun AccountActivationScreen(
                         )
                     }
 
-                    NavySecondaryButton(
-                        label = "Inspect Firebase Setup",
-                        icon = Icons.Rounded.Settings,
-                        onClick = onOpenSetupStatus,
-                        modifier = Modifier.fillMaxWidth(),
-                        testTag = "auth_setup_cta",
-                    )
+                    if (showSetupAction) {
+                        NavySecondaryButton(
+                            label = "Inspect Firebase Setup",
+                            icon = Icons.Rounded.Settings,
+                            onClick = onOpenSetupStatus,
+                            modifier = Modifier.fillMaxWidth(),
+                            testTag = "auth_setup_cta",
+                        )
+                    }
 
-                    NavySecondaryButton(
-                        label = "Preview TV Activation Screen",
-                        icon = Icons.Rounded.Tv,
-                        onClick = onOpenTvActivationPreview,
-                        modifier = Modifier.fillMaxWidth(),
-                        testTag = "auth_tv_activation_preview_cta",
-                    )
+                    if (showTvActivationPreviewAction) {
+                        NavySecondaryButton(
+                            label = "Preview TV Activation Screen",
+                            icon = Icons.Rounded.Tv,
+                            onClick = onOpenTvActivationPreview,
+                            modifier = Modifier.fillMaxWidth(),
+                            testTag = "auth_tv_activation_preview_cta",
+                        )
+                    }
 
                     HorizontalDivider(color = SlateDivider)
 

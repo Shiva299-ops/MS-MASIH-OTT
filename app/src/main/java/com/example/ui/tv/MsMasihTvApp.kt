@@ -49,6 +49,7 @@ import com.example.domain.model.SmartDiscoveryEngine
 import com.example.domain.model.UserProfile
 import com.example.ui.navigation.PendingNotificationTap
 import com.example.ui.player.PlayerPlaybackLogic
+import com.example.ui.screens.AccountActivationScreen
 import com.example.ui.screens.VideoPlayerScreen
 import com.example.ui.theme.MidnightNavy
 import com.example.ui.tv.screens.TvCatalogGridScreen
@@ -62,14 +63,17 @@ import com.example.ui.tv.screens.TvHomeScreen
 import com.example.ui.tv.screens.TvManageDevicesScreen
 import com.example.ui.tv.screens.TvNavigationRail
 import com.example.ui.tv.screens.TvNewHotScreen
+import com.example.ui.tv.screens.TvNotificationSettingsScreen
 import com.example.ui.tv.screens.TvNotificationsScreen
 import com.example.ui.tv.screens.TvPlaybackReportsScreen
 import com.example.ui.tv.screens.TvPrivacyPolicyScreen
 import com.example.ui.tv.screens.TvProfileScreen
 import com.example.ui.tv.screens.TvProfileSettingsScreen
 import com.example.ui.tv.screens.TvSearchScreen
+import com.example.ui.tv.screens.TvSubScreenHeader
 import com.example.ui.tv.screens.TvTermsConditionsScreen
 import com.example.ui.tv.screens.TvWatchHistoryScreen
+import com.example.ui.viewmodel.AuthViewModel
 import com.example.ui.viewmodel.DownloadsViewModel
 import com.example.ui.viewmodel.HomeViewModel
 import com.example.ui.viewmodel.NewHotViewModel
@@ -179,12 +183,23 @@ fun MsMasihTvApp(
         },
     )
 
+    val authViewModel: AuthViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer {
+                AuthViewModel(
+                    authRepository = appContainer.authRepository,
+                )
+            }
+        },
+    )
+
     val homeUiState by homeViewModel.uiState.collectAsStateWithLifecycle()
     val searchUiState by searchViewModel.uiState.collectAsStateWithLifecycle()
     val newHotUiState by newHotViewModel.uiState.collectAsStateWithLifecycle()
     val notifUiState by notificationViewModel.uiState.collectAsStateWithLifecycle()
     val downloadsUiState by downloadsViewModel.uiState.collectAsStateWithLifecycle()
     val profileUiState by profileViewModel.uiState.collectAsStateWithLifecycle()
+    val authUiState by authViewModel.uiState.collectAsStateWithLifecycle()
     val deviceSnapshot by appContainer.deviceSessionRepository.snapshot.collectAsStateWithLifecycle()
     val playbackReportCount by appContainer.playbackReportRepository.reportCount.collectAsStateWithLifecycle(0)
     val playbackReports by appContainer.playbackReportRepository.reports.collectAsStateWithLifecycle(emptyList())
@@ -210,9 +225,39 @@ fun MsMasihTvApp(
 
     LaunchedEffect(pendingNotificationTap) {
         val tap = pendingNotificationTap ?: return@LaunchedEffect
-        tap.notificationId?.let { notificationViewModel.markAsRead(it) }
-        if (!tap.contentId.isNullOrBlank()) {
-            syncRoute(navState.openDetail(tap.contentId))
+        if (tap.openDownloads) {
+            syncRoute(navState.openSubScreen(TvProfileSubScreen.DOWNLOADS))
+        } else {
+            tap.notificationId?.let { notificationViewModel.markAsRead(it) }
+            val availableIds = allItems.map { it.contentId }.toSet()
+            val resumableIds = watchHistoryMap
+                .filterValues { !it.completed && it.positionMs >= NotificationPolicy.MIN_MEANINGFUL_PROGRESS_MS }
+                .keys
+            when (
+                val target = NotificationPolicy.resolvePendingTap(
+                    contentId = tap.contentId,
+                    notificationType = tap.notificationType,
+                    resumePlayback = tap.resumePlayback,
+                    availableContentIds = availableIds,
+                    resumableContentIds = resumableIds,
+                )
+            ) {
+                is NotificationNavigationTarget.ResumePlayback -> {
+                    syncRoute(navState.openPlayer(target.contentId, isTrailer = false))
+                }
+                is NotificationNavigationTarget.OpenContentDetail -> {
+                    syncRoute(navState.openDetail(target.contentId))
+                }
+                is NotificationNavigationTarget.UnavailableContent -> {
+                    snackbarHostState.showSnackbar(target.message)
+                    syncRoute(navState.openSubScreen(TvProfileSubScreen.NOTIFICATIONS))
+                }
+                NotificationNavigationTarget.StayInInbox -> {
+                    if (tap.openCenter) {
+                        syncRoute(navState.openSubScreen(TvProfileSubScreen.NOTIFICATIONS))
+                    }
+                }
+            }
         }
         onNotificationTapHandled()
     }
@@ -493,6 +538,7 @@ fun MsMasihTvApp(
                                     selectedGenre = genre
                                     syncRoute(navState.selectTab(TvDestination.GENRES))
                                 },
+                                onRemoveContinueWatching = homeViewModel::removeFromContinueWatching,
                             )
 
                             TvDestination.SEARCH -> TvSearchScreen(
@@ -591,6 +637,10 @@ fun MsMasihTvApp(
                                 onOpenWatchHistory = { syncRoute(navState.openSubScreen(TvProfileSubScreen.WATCH_HISTORY)) },
                                 onOpenPrivacyPolicy = { syncRoute(navState.openSubScreen(TvProfileSubScreen.PRIVACY_POLICY)) },
                                 onOpenTermsConditions = { syncRoute(navState.openSubScreen(TvProfileSubScreen.TERMS_CONDITIONS)) },
+                                accountSubtitle = authUiState.currentUser?.let { user ->
+                                    user.email.ifBlank { user.displayName.ifBlank { "Signed in with Google" } }
+                                } ?: "Guest Mode · Optional Google Sign-In",
+                                onOpenAccount = { syncRoute(navState.openSubScreen(TvProfileSubScreen.ACCOUNT)) },
                             )
                         }
 
@@ -644,6 +694,7 @@ fun MsMasihTvApp(
                                         state = notifUiState,
                                         onBack = returnFromSubScreen,
                                         onMarkAsRead = notificationViewModel::markAsRead,
+                                        onMarkAsUnread = notificationViewModel::markAsUnread,
                                         onMarkAllRead = notificationViewModel::markAllRead,
                                         onDelete = notificationViewModel::deleteNotification,
                                         onClearAll = notificationViewModel::clearAll,
@@ -656,6 +707,18 @@ fun MsMasihTvApp(
                                         },
                                         onUpdatePreferences = notificationViewModel::updatePreferences,
                                         onSelectReadFilter = notificationViewModel::selectReadFilter,
+                                        onSelectCategory = notificationViewModel::selectCategory,
+                                        onOpenSettings = {
+                                            syncRoute(navState.openSubScreen(TvProfileSubScreen.NOTIFICATION_SETTINGS))
+                                        },
+                                        onOpenReminderContent = { contentId ->
+                                            if (contentId in availableIds) {
+                                                syncRoute(navState.openDetail(contentId))
+                                            } else {
+                                                scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.notif_content_unavailable)) }
+                                            }
+                                        },
+                                        onCancelReminder = notificationViewModel::cancelComingSoonReminder,
                                         onDismissError = notificationViewModel::clearError,
                                         onNotificationSelected = { notif ->
                                             notificationViewModel.markAsRead(notif.notificationId)
@@ -670,6 +733,40 @@ fun MsMasihTvApp(
                                             }
                                         },
                                     )
+                                }
+
+                                TvProfileSubScreen.NOTIFICATION_SETTINGS -> TvNotificationSettingsScreen(
+                                    state = notifUiState,
+                                    onBack = returnFromSubScreen,
+                                    onUpdatePreferences = notificationViewModel::updatePreferences,
+                                )
+
+                                TvProfileSubScreen.ACCOUNT -> {
+                                    androidx.compose.foundation.layout.Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .testTag("tv_account_screen"),
+                                    ) {
+                                        androidx.compose.foundation.layout.Box(
+                                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp),
+                                        ) {
+                                            TvSubScreenHeader(
+                                                title = "Account & Sign In",
+                                                subtitle = if (authUiState.isSignedIn) "Signed in with Google" else "Guest Mode · Optional Google Sign-In",
+                                                onBack = returnFromSubScreen,
+                                                testTag = "tv_account",
+                                            )
+                                        }
+                                        AccountActivationScreen(
+                                            onOpenSetupStatus = {},
+                                            authState = authUiState,
+                                            onSignInWithGoogle = { authViewModel.signInWithGoogle(context) },
+                                            onSignOut = { authViewModel.signOut() },
+                                            showSetupAction = false,
+                                            showTvActivationPreviewAction = false,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
                                 }
 
                                 TvProfileSubScreen.HELP_SUPPORT -> TvHelpSupportScreen(

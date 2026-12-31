@@ -659,4 +659,108 @@ class SmartNotificationsTest {
         assertEquals(MsMasihNotificationManager.CHANNEL_RELEASES, MsMasihNotificationManager.channelFor(NotificationType.CONTENT_UPDATE))
         assertEquals(MsMasihNotificationManager.CHANNEL_ANNOUNCEMENTS, MsMasihNotificationManager.channelFor(NotificationType.ACCOUNT_IMPORTANT))
     }
+
+    @Test
+    fun resolvePendingTap_handlesContinueWatchingResume_missingGuard_coldStart_andInboxFallback() {
+        val available = setOf("movie_1", "movie_2", "series_1")
+        val resumable = setOf("movie_1")
+
+        // CONTINUE_WATCHING with saved progress resumes playback
+        assertEquals(
+            NotificationNavigationTarget.ResumePlayback("movie_1"),
+            NotificationPolicy.resolvePendingTap(
+                contentId = "movie_1",
+                notificationType = NotificationType.CONTINUE_WATCHING,
+                resumePlayback = false,
+                availableContentIds = available,
+                resumableContentIds = resumable,
+            ),
+        )
+
+        // Explicit resumePlayback flag also resumes playback when progress exists
+        assertEquals(
+            NotificationNavigationTarget.ResumePlayback("movie_1"),
+            NotificationPolicy.resolvePendingTap(
+                contentId = "movie_1",
+                notificationType = NotificationType.NEW_MOVIE,
+                resumePlayback = true,
+                availableContentIds = available,
+                resumableContentIds = resumable,
+            ),
+        )
+
+        // CONTINUE_WATCHING without saved progress falls back safely to detail screen
+        assertEquals(
+            NotificationNavigationTarget.OpenContentDetail("movie_2"),
+            NotificationPolicy.resolvePendingTap(
+                contentId = "movie_2",
+                notificationType = NotificationType.CONTINUE_WATCHING,
+                resumePlayback = true,
+                availableContentIds = available,
+                resumableContentIds = resumable,
+            ),
+        )
+
+        // Removed/missing title triggers UnavailableContent guard
+        assertTrue(
+            NotificationPolicy.resolvePendingTap(
+                contentId = "deleted_99",
+                notificationType = NotificationType.CONTINUE_WATCHING,
+                resumePlayback = true,
+                availableContentIds = available,
+                resumableContentIds = resumable,
+            ) is NotificationNavigationTarget.UnavailableContent,
+        )
+
+        // Cold start (catalog not loaded yet) still honors intent safely
+        assertEquals(
+            NotificationNavigationTarget.ResumePlayback("movie_1"),
+            NotificationPolicy.resolvePendingTap(
+                contentId = "movie_1",
+                notificationType = NotificationType.CONTINUE_WATCHING,
+                resumePlayback = true,
+                availableContentIds = emptySet(),
+                resumableContentIds = resumable,
+            ),
+        )
+        assertEquals(
+            NotificationNavigationTarget.OpenContentDetail("movie_2"),
+            NotificationPolicy.resolvePendingTap(
+                contentId = "movie_2",
+                notificationType = NotificationType.NEW_MOVIE,
+                resumePlayback = false,
+                availableContentIds = emptySet(),
+                resumableContentIds = emptySet(),
+            ),
+        )
+
+        // Null/blank contentId falls back to notification inbox
+        assertEquals(
+            NotificationNavigationTarget.StayInInbox,
+            NotificationPolicy.resolvePendingTap(
+                contentId = "   ",
+                notificationType = NotificationType.ANNOUNCEMENT,
+                resumePlayback = false,
+                availableContentIds = available,
+                resumableContentIds = resumable,
+            ),
+        )
+        assertEquals(
+            NotificationNavigationTarget.StayInInbox,
+            NotificationPolicy.resolvePendingTap(
+                contentId = null,
+                notificationType = NotificationType.ACCOUNT_IMPORTANT,
+                resumePlayback = false,
+                availableContentIds = available,
+                resumableContentIds = resumable,
+            ),
+        )
+
+        // Verify Android intent extra constants are distinct and non-blank
+        assertTrue(MsMasihNotificationManager.EXTRA_NOTIFICATION_TYPE.isNotBlank())
+        assertTrue(MsMasihNotificationManager.EXTRA_RESUME_PLAYBACK.isNotBlank())
+        assertTrue(
+            MsMasihNotificationManager.EXTRA_NOTIFICATION_TYPE != MsMasihNotificationManager.EXTRA_RESUME_PLAYBACK,
+        )
+    }
 }

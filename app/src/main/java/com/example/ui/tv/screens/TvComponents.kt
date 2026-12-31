@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocalFireDepartment
@@ -47,6 +48,7 @@ import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -470,6 +472,7 @@ fun TvMediaCard(
     subtitleOverride: String? = null,
     onFocused: (() -> Unit)? = null,
     focusRequester: FocusRequester? = null,
+    onRemoveClick: (() -> Unit)? = null,
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
@@ -544,33 +547,64 @@ fun TvMediaCard(
                 }
             }
 
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
+                    .padding(
+                        start = 12.dp,
+                        end = if (onRemoveClick != null) 4.dp else 12.dp,
+                        top = if (onRemoveClick != null) 4.dp else 10.dp,
+                        bottom = if (onRemoveClick != null) 4.dp else 10.dp,
                     ),
-                    color = MetallicSilver,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val meta = subtitleOverride ?: listOfNotNull(
-                    item.releaseYear.takeIf { it > 0 }?.toString(),
-                    item.formattedDuration.takeIf { it.isNotBlank() },
-                    item.genre.substringBefore("·").trim().takeIf { it.isNotBlank() },
-                ).joinToString(" · ").ifBlank { item.category.displayName }
-                Text(
-                    text = meta,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (isFocused) LogoBlueHighlight else SoftSilver,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
+                        ),
+                        color = MetallicSilver,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val meta = subtitleOverride ?: listOfNotNull(
+                        item.releaseYear.takeIf { it > 0 }?.toString(),
+                        item.formattedDuration.takeIf { it.isNotBlank() },
+                        item.genre.substringBefore("·").trim().takeIf { it.isNotBlank() },
+                    ).joinToString(" · ").ifBlank { item.category.displayName }
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isFocused) LogoBlueHighlight else SoftSilver,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (onRemoveClick != null) {
+                    IconButton(
+                        onClick = onRemoveClick,
+                        modifier = Modifier
+                            .tvFocusHighlight(
+                                shape = CircleShape,
+                                focusedScale = 1.08f,
+                                focusedBorderWidth = 2.dp,
+                                customFocusedColor = LogoBlueHighlight,
+                            )
+                            .testTag("tv_remove_continue_${item.contentId}"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.cd_remove_continue_watching),
+                            tint = SoftSilver,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
             }
         }
     }
@@ -589,6 +623,7 @@ fun TvHorizontalShelf(
     onItemFocused: (rowKey: String, itemKey: String) -> Unit,
     onItemClick: (CatalogItem, String, String) -> Unit,
     progressMap: Map<String, ContinueWatchingEntry> = emptyMap(),
+    onRemoveItem: ((CatalogItem) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (items.isEmpty()) return
@@ -635,6 +670,7 @@ fun TvHorizontalShelf(
                     onFocused = { onItemFocused(rowKey, item.contentId) },
                     onClick = { onItemClick(item, rowKey, item.contentId) },
                     focusRequester = if (isRestoreTarget) restoreFocusRequester else null,
+                    onRemoveClick = onRemoveItem?.let { handler -> { handler(item) } },
                 )
             }
         }

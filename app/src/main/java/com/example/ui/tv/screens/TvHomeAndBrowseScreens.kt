@@ -66,6 +66,7 @@ fun TvHomeScreen(
     onOpenDetail: (CatalogItem, String, String) -> Unit,
     onToggleMyList: (CatalogItem) -> Unit,
     onSelectGenre: (String) -> Unit,
+    onRemoveContinueWatching: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val heroFocusRequester = remember { FocusRequester() }
@@ -129,6 +130,7 @@ fun TvHomeScreen(
                     onItemFocused = { row, itemKey -> navigationState.rememberFocus(TvDestination.HOME, row, itemKey) },
                     onItemClick = { item, row, itemKey -> onOpenDetail(item, row, itemKey) },
                     progressMap = progressMap,
+                    onRemoveItem = { item -> onRemoveContinueWatching(item.contentId) },
                 )
             }
         }

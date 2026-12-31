@@ -423,6 +423,8 @@ fun TvProfileScreen(
     onOpenWatchHistory: () -> Unit = {},
     onOpenPrivacyPolicy: () -> Unit = {},
     onOpenTermsConditions: () -> Unit = {},
+    accountSubtitle: String = "Guest Mode · Optional Google Sign-In",
+    onOpenAccount: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -567,7 +569,13 @@ fun TvProfileScreen(
                     testTag = "tv_profile_terms_tile",
                     modifier = Modifier.weight(1f),
                 )
-                Spacer(modifier = Modifier.weight(1f))
+                TvSimpleActionTile(
+                    title = "Account & Sign In",
+                    subtitle = accountSubtitle,
+                    onClick = onOpenAccount,
+                    testTag = "tv_profile_account_tile",
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }

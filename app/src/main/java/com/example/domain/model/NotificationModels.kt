@@ -182,6 +182,43 @@ object NotificationPolicy {
         )
     }
 
+    /**
+     * Resolves a system notification tap consistently across Mobile and Android TV.
+     * Supports CONTINUE_WATCHING resume playback when resumable progress exists,
+     * guards against removed/unavailable titles, and falls back to the inbox otherwise.
+     */
+    fun resolvePendingTap(
+        contentId: String?,
+        notificationType: NotificationType?,
+        resumePlayback: Boolean,
+        availableContentIds: Set<String>,
+        resumableContentIds: Set<String> = emptySet(),
+    ): NotificationNavigationTarget {
+        val targetId = contentId?.takeIf { it.isNotBlank() } ?: return NotificationNavigationTarget.StayInInbox
+        val shouldAttemptResume = resumePlayback || notificationType == NotificationType.CONTINUE_WATCHING
+
+        // If catalog hasn't finished loading yet, still honour direct intent safely
+        if (availableContentIds.isEmpty()) {
+            return if (shouldAttemptResume && targetId in resumableContentIds) {
+                NotificationNavigationTarget.ResumePlayback(targetId)
+            } else {
+                NotificationNavigationTarget.OpenContentDetail(targetId)
+            }
+        }
+
+        if (targetId !in availableContentIds) {
+            return NotificationNavigationTarget.UnavailableContent(
+                "This title is currently unavailable in your catalog.",
+            )
+        }
+
+        return if (shouldAttemptResume && targetId in resumableContentIds) {
+            NotificationNavigationTarget.ResumePlayback(targetId)
+        } else {
+            NotificationNavigationTarget.OpenContentDetail(targetId)
+        }
+    }
+
     fun shouldScheduleContinueWatching(
         positionMs: Long,
         durationMs: Long,
