@@ -86,7 +86,10 @@ import androidx.compose.ui.draw.clip
 import com.example.domain.model.CatalogItem
 import com.example.domain.model.DownloadItem
 import com.example.domain.model.DownloadPolicy
+import com.example.domain.model.NotificationNavigationTarget
+import com.example.domain.model.NotificationPolicy
 import com.example.domain.model.SmartDiscoveryEngine
+import com.example.ui.components.HeaderNotificationBell
 import com.example.ui.components.MsOfficialHeaderLogo
 import com.example.ui.components.ProfileAvatarBadge
 import com.example.ui.player.PlayerPlaybackLogic
@@ -396,6 +399,7 @@ fun MsMasihApp(
     LaunchedEffect(currentRoute) {
         hasNotifPermission = MsMasihNotificationManager.hasNotificationPermission(context)
     }
+    val shellCatalogItems by appContainer.contentRepository.items.collectAsStateWithLifecycle()
     LaunchedEffect(pendingNotificationTap) {
         val tap = pendingNotificationTap ?: return@LaunchedEffect
         if (tap.openDownloads) {
@@ -407,8 +411,13 @@ fun MsMasihApp(
             tap.notificationId?.let { notificationViewModel.markAsRead(it) }
             val targetId = tap.contentId
             if (!targetId.isNullOrBlank()) {
-                navController.navigate(OttRoutes.detail(targetId)) {
-                    launchSingleTop = true
+                val availableIds = shellCatalogItems.map { it.contentId }.toSet()
+                if (availableIds.isEmpty() || targetId in availableIds) {
+                    navController.navigate(OttRoutes.detail(targetId)) {
+                        launchSingleTop = true
+                    }
+                } else {
+                    snackbarHostState.showSnackbar(context.getString(R.string.notif_content_unavailable))
                 }
             } else if (!isOffline) {
                 navController.navigate(OttRoutes.NOTIFICATIONS) {
@@ -733,6 +742,15 @@ fun MsMasihApp(
                                         borderStroke = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
                                         modifier = Modifier.padding(end = 10.dp).testTag("offline_profile_avatar_badge"),
                                     )
+                                } else if (isPrimaryTab) {
+                                    HeaderNotificationBell(
+                                        unreadCount = notificationUiState.unreadCount,
+                                        onClick = {
+                                            navController.navigate(OttRoutes.NOTIFICATIONS) {
+                                                launchSingleTop = true
+                                            }
+                                        },
+                                    )
                                 }
                             },
                         )
@@ -803,6 +821,8 @@ fun MsMasihApp(
                             onToggleMyList = homeViewModel::toggleMyList,
                             onOpenSetupStatus = { navController.navigate(OttRoutes.SETUP_STATUS) },
                             onRetryBackend = homeViewModel::refresh,
+                            onOpenWatchHistory = { navController.navigate(OttRoutes.WATCH_HISTORY) },
+                            onRemoveContinueWatching = homeViewModel::removeFromContinueWatching,
                             onBrowseGenre = { genre ->
                                 searchViewModel.applyBrowsePreset(genre = genre)
                                 navController.navigate(OttRoutes.SEARCH) {
@@ -921,6 +941,12 @@ fun MsMasihApp(
                     }
 
                     composable(OttRoutes.NOTIFICATIONS) {
+                        val availableIds = remember(shellCatalogItems) {
+                            shellCatalogItems.map { it.contentId }.toSet()
+                        }
+                        val resumableIds = remember(homeUiState.continueWatching) {
+                            homeUiState.continueWatching.map { it.contentId }.toSet()
+                        }
                         NotificationCenterScreen(
                             state = notificationUiState,
                             hasNotificationPermission = hasNotifPermission,
@@ -936,16 +962,31 @@ fun MsMasihApp(
                             onOpenSettings = { navController.navigate(OttRoutes.NOTIFICATION_SETTINGS) },
                             onNotificationClick = { notif ->
                                 notificationViewModel.markAsRead(notif.notificationId)
-                                val target = notif.targetContentId ?: notif.targetSeriesId
-                                if (!target.isNullOrBlank()) {
-                                    navController.navigate(OttRoutes.detail(target))
+                                when (val target = NotificationPolicy.resolveNavigationTarget(notif, availableIds, resumableIds)) {
+                                    is NotificationNavigationTarget.ResumePlayback ->
+                                        navController.navigate(OttRoutes.player(target.contentId, isTrailer = false))
+                                    is NotificationNavigationTarget.OpenContentDetail ->
+                                        navController.navigate(OttRoutes.detail(target.contentId))
+                                    is NotificationNavigationTarget.UnavailableContent ->
+                                        scope.launch { snackbarHostState.showSnackbar(target.message) }
+                                    NotificationNavigationTarget.StayInInbox -> Unit
                                 }
                             },
                             onMarkRead = notificationViewModel::markAsRead,
+                            onMarkUnread = notificationViewModel::markAsUnread,
                             onMarkAllRead = notificationViewModel::markAllRead,
                             onDeleteNotification = notificationViewModel::deleteNotification,
                             onClearAll = notificationViewModel::clearAll,
-                            onOpenReminderContent = { contentId -> navController.navigate(OttRoutes.detail(contentId)) },
+                            onSelectReadFilter = notificationViewModel::selectReadFilter,
+                            onSelectCategory = notificationViewModel::selectCategory,
+                            onDismissError = notificationViewModel::clearError,
+                            onOpenReminderContent = { contentId ->
+                                if (contentId in availableIds) {
+                                    navController.navigate(OttRoutes.detail(contentId))
+                                } else {
+                                    scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.notif_content_unavailable)) }
+                                }
+                            },
                             onCancelReminder = notificationViewModel::cancelComingSoonReminder,
                         )
                     }
@@ -975,6 +1016,7 @@ fun MsMasihApp(
                             entries = profileUiState.watchHistory,
                             onOpenItem = { id -> navController.navigate(OttRoutes.detail(id)) },
                             onResumeItem = { id -> navController.navigate(OttRoutes.player(id, false)) },
+                            onWatchAgain = { id -> navController.navigate(OttRoutes.player(id, false, startFromBeginning = true)) },
                             onRemoveItem = profileViewModel::removeHistoryItem,
                             onClearAll = profileViewModel::clearHistory,
                             pendingSyncCount = syncSummary.pendingHistoryChanges,
@@ -983,11 +1025,19 @@ fun MsMasihApp(
 
                     composable(OttRoutes.MY_LIST) {
                         val savedItems by myListViewModel.savedItems.collectAsStateWithLifecycle()
+                        val syncSummary by appContainer.userDataRepository.syncSummary.collectAsStateWithLifecycle(
+                            initialValue = com.example.domain.model.PlaybackSyncSummary(),
+                        )
+                        val historyMap by appContainer.userDataRepository.watchHistoryMap.collectAsStateWithLifecycle(
+                            initialValue = emptyMap(),
+                        )
                         MyListScreen(
                             items = savedItems,
                             onOpenItem = { id -> navController.navigate(OttRoutes.detail(id)) },
                             onRemoveItem = myListViewModel::removeItem,
                             onClearAll = myListViewModel::clearAll,
+                            pendingSyncCount = syncSummary.pendingMyListChanges,
+                            watchHistoryMap = historyMap,
                         )
                     }
 

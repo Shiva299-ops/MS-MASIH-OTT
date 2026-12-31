@@ -202,6 +202,8 @@ data class NotificationPreferencesEntity(
     val myListUpdatesEnabled: Boolean = true,
     val continueWatchingEnabled: Boolean = true,
     val announcementsEnabled: Boolean = true,
+    val contentUpdatesEnabled: Boolean = true,
+    val accountNotificationsEnabled: Boolean = true,
     val updatedAtMillis: Long = 0L,
 )
 

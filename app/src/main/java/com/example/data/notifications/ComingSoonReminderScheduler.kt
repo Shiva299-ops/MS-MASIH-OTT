@@ -85,10 +85,13 @@ object MsMasihNotificationManager {
         NotificationType.NEW_SERIES,
         NotificationType.NEW_EPISODE,
         NotificationType.WATCHLIST_UPDATE,
+        NotificationType.CONTENT_UPDATE,
         -> CHANNEL_RELEASES
         NotificationType.COMING_SOON -> CHANNEL_COMING_SOON
         NotificationType.CONTINUE_WATCHING -> CHANNEL_CONTINUE_WATCHING
-        NotificationType.ANNOUNCEMENT -> CHANNEL_ANNOUNCEMENTS
+        NotificationType.ANNOUNCEMENT,
+        NotificationType.ACCOUNT_IMPORTANT,
+        -> CHANNEL_ANNOUNCEMENTS
     }
 
     fun hasNotificationPermission(context: Context): Boolean {

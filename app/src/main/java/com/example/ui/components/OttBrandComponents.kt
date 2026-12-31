@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
@@ -45,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -227,7 +229,8 @@ fun HeaderNotificationBell(
                 tint = if (unreadCount > 0) accentColor else MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.size(21.dp),
             )
-            if (unreadCount > 0) {
+            val badgeText = com.example.domain.model.NotificationPolicy.formatBadgeCount(unreadCount)
+            if (badgeText.isNotEmpty()) {
                 Surface(
                     shape = CircleShape,
                     color = accentColor,
@@ -237,7 +240,7 @@ fun HeaderNotificationBell(
                         .testTag("header_notification_unread_badge"),
                 ) {
                     Text(
-                        text = if (unreadCount > 9) "9+" else unreadCount.toString(),
+                        text = badgeText,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 8.sp,
                             lineHeight = 9.sp,
@@ -763,10 +766,21 @@ fun WideContinueCard(
     entry: ContinueWatchingEntry,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onRemove: (() -> Unit)? = null,
 ) {
+    val subtitle = remember(entry.episodeLabel, entry.category, entry.positionMs, entry.durationMs, entry.completed) {
+        val label = entry.episodeLabel.ifBlank { entry.category.displayName }
+        val status = if (entry.completed) {
+            "Completed"
+        } else {
+            com.example.domain.model.PlaybackSyncPolicy.formatRemainingLabel(entry.positionMs, entry.durationMs)
+        }
+        if (status.isNotBlank()) "$label · $status" else label
+    }
+
     Surface(
         modifier = modifier
-            .width(220.dp)
+            .width(228.dp)
             .clip(RoundedCornerShape(12.dp))
             .tvFocusHighlight(shape = RoundedCornerShape(12.dp), focusedScale = 1.04f)
             .clickable(onClick = onClick)
@@ -804,16 +818,39 @@ fun WideContinueCard(
                 ) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.cd_play), tint = MaterialTheme.colorScheme.primary)
                 }
+                if (onRemove != null) {
+                    IconButton(
+                        onClick = onRemove,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .testTag("continue_remove_${entry.contentId}"),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.72f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.cd_remove_continue_watching),
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
             }
             LinearProgressIndicator(
-                progress = { entry.progressFraction },
+                progress = { if (entry.completed) 1f else entry.progressFraction },
                 modifier = Modifier.fillMaxWidth().height(3.dp),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             )
             Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
                 Text(entry.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(entry.category.displayName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

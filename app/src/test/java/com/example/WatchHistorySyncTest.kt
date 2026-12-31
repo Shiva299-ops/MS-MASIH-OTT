@@ -379,4 +379,124 @@ class WatchHistorySyncTest {
             context.deleteDatabase(dbName)
         }
     }
+
+    @Test
+    fun `recently watched excludes active continue watching items and orders newest first`() = runBlocking {
+        repo.saveWatchProgress(movie, positionMs = 590_000L, durationMs = 600_000L) // completed
+        fakeNowMs += 5_000L
+        repo.saveWatchProgress(ep1, positionMs = 180_000L, durationMs = 1_200_000L) // in progress
+        fakeNowMs += 5_000L
+        repo.saveWatchProgress(ep2, positionMs = 1_190_000L, durationMs = 1_200_000L) // completed
+
+        val allRecent = repo.recentlyWatched.first()
+        assertEquals(listOf("ep_s1e2", "ep_s1e1", "movie_grace"), allRecent.map { it.contentId })
+
+        val continueIds = repo.continueWatching.first().map { it.contentId }.toSet()
+        val distinctRecent = PlaybackSyncPolicy.buildRecentlyWatched(
+            history = allRecent,
+            excludeContentIds = continueIds,
+            limit = 10,
+        )
+        assertEquals(listOf("ep_s1e2", "movie_grace"), distinctRecent.map { it.contentId })
+    }
+
+    @Test
+    fun `zero position snapshot does not clobber saved progress and resetWatchProgress clears cleanly`() = runBlocking {
+        repo.saveWatchProgress(movie, positionMs = 240_000L, durationMs = 600_000L)
+        fakeNowMs += 5_000L
+
+        // Uninitialized 0/0 snapshot must be ignored so user doesn't lose resume position
+        repo.saveWatchProgress(movie, positionMs = 0L, durationMs = 0L)
+        assertEquals(240_000L, repo.getSavedPositionMs("movie_grace"))
+
+        // Explicit Start Over / Watch Again resets cleanly to 0ms and keeps duration
+        fakeNowMs += 5_000L
+        repo.resetWatchProgress(movie)
+        val afterReset = repo.watchHistory.first().first { it.contentId == "movie_grace" }
+        assertEquals(0L, afterReset.positionMs)
+        assertEquals(600_000L, afterReset.durationMs)
+        assertFalse(afterReset.completed)
+        assertEquals(SyncRecordStatus.PENDING_UPLOAD, afterReset.syncStatus)
+    }
+
+    @Test
+    fun `remaining duration label formats hours, minutes, seconds, and completed state`() {
+        assertEquals("", PlaybackSyncPolicy.formatRemainingLabel(10_000L, 0L))
+        assertEquals("Completed", PlaybackSyncPolicy.formatRemainingLabel(600_000L, 600_000L))
+        assertEquals("1h 10m left", PlaybackSyncPolicy.formatRemainingLabel(0L, 4_200_000L))
+        assertEquals("8m left", PlaybackSyncPolicy.formatRemainingLabel(120_000L, 600_000L))
+        assertEquals("45s left", PlaybackSyncPolicy.formatRemainingLabel(15_000L, 60_000L))
+    }
+
+    @Test
+    fun `syncPendingChanges stays disabled without backend and finalizes sync batches when connected`() = runBlocking {
+        // Default unconnected repo must stay disabled and preserve pending local changes
+        repo.saveWatchProgress(movie, positionMs = 150_000L, durationMs = 600_000L)
+        val disabledResult = repo.syncPendingChanges()
+        assertTrue(disabledResult is com.example.domain.model.SyncBatchResult.BackendDisabled)
+        assertEquals(1, repo.syncSummary.first().pendingHistoryChanges)
+
+        // With an in-memory test gateway, push marks SYNCED, purges synced tombstones, and merges pulls
+        val pushedHistory = mutableListOf<WatchHistorySyncRecord>()
+        val pushedMyList = mutableListOf<MyListSyncRecord>()
+        val remoteOnlyHistory = WatchHistorySyncRecord(
+            contentId = "ep_remote",
+            contentType = "episode",
+            episodeId = "ep_remote",
+            seriesId = "series_remote",
+            seasonNumber = 1,
+            episodeNumber = 3,
+            title = "Remote Episode",
+            categoryId = ContentCategory.AI_BIBLE_SERIES.id,
+            posterUrl = "",
+            thumbnailUrl = "",
+            positionMs = 200_000L,
+            durationMs = 900_000L,
+            lastWatchedAt = fakeNowMs + 50_000L,
+            completed = false,
+            updatedAtMillis = fakeNowMs + 50_000L,
+            syncStatus = SyncRecordStatus.SYNCED,
+        )
+        val fakeGateway = object : com.example.domain.model.PlaybackSyncGateway {
+            override val isBackendConfigured: Boolean = true
+            override val isAuthenticated: Boolean = true
+            override suspend fun pushWatchHistoryChanges(records: List<WatchHistorySyncRecord>): Result<List<String>> {
+                pushedHistory.addAll(records)
+                return Result.success(records.map { it.contentId })
+            }
+            override suspend fun pullWatchHistoryChanges(sinceEpochMs: Long): Result<List<WatchHistorySyncRecord>> =
+                Result.success(listOf(remoteOnlyHistory))
+            override suspend fun pushMyListChanges(records: List<MyListSyncRecord>): Result<List<String>> {
+                pushedMyList.addAll(records)
+                return Result.success(records.map { it.contentId })
+            }
+            override suspend fun pullMyListChanges(sinceEpochMs: Long): Result<List<MyListSyncRecord>> =
+                Result.success(emptyList())
+        }
+        val syncedRepo = UserDataRepository(
+            profileDao = db.profileDao(),
+            myListDao = db.myListDao(),
+            watchHistoryDao = db.watchHistoryDao(),
+            playbackSyncGateway = fakeGateway,
+            clock = { fakeNowMs + 60_000L },
+        )
+        syncedRepo.saveWatchProgress(ep1, positionMs = 90_000L, durationMs = 600_000L)
+        syncedRepo.removeFromHistory("ep_s1e1")
+        syncedRepo.toggleMyList(movie)
+        syncedRepo.removeFromMyList("movie_grace")
+
+        val result = syncedRepo.syncPendingChanges()
+        assertTrue(result is com.example.domain.model.SyncBatchResult.Completed)
+        val completed = result as com.example.domain.model.SyncBatchResult.Completed
+        assertEquals(2, completed.pushedHistoryCount)
+        assertEquals(1, completed.mergedHistoryCount)
+        assertEquals(1, completed.pushedMyListCount)
+        assertEquals(0, syncedRepo.syncSummary.first().totalPendingChanges)
+        assertEquals(fakeNowMs + 60_000L, syncedRepo.syncSummary.first().lastSyncedAtMillis)
+        // Tombstone purged after sync ack
+        assertEquals(null, db.watchHistoryDao().getRawById(UserDataRepository.DEFAULT_PROFILE_ID, "ep_s1e1"))
+        assertEquals(null, db.myListDao().getById(UserDataRepository.DEFAULT_PROFILE_ID, "movie_grace"))
+        // Remote pull merged cleanly
+        assertEquals(200_000L, syncedRepo.getSavedPositionMs("ep_remote"))
+    }
 }

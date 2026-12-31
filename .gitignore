@@ -18,3 +18,9 @@ local.properties
 debug.keystore
 .android-preview/
 *-debug.log
+**/google-services.json
+*.keystore
+*.keystore.*
+keystore-copy*
+*base64*
+firebase-blueprint*

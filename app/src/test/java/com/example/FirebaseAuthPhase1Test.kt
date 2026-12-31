@@ -329,7 +329,7 @@ class FirebaseAuthPhase1Test {
         assertTrue("app/google-services.json must exist", gsFile.exists())
         val json = gsFile.readText()
         assertTrue(json.contains("\"project_id\": \"ms-masih-play\""))
-        assertTrue(json.contains("\"package_name\": \"com.aistudio.msmasihott.kqzmtp\""))
+        assertTrue(json.contains("\"package_name\": \"com.aistudio.msmasihplay\""))
         assertTrue(json.contains("\"client_type\": 3"))
         assertFalse("Must never contain private keys", json.contains("private_key"))
     }

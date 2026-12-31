@@ -88,8 +88,24 @@ data class PlaybackSyncSummary(
     val isCloudSyncActive: Boolean = false,
     val pendingHistoryChanges: Int = 0,
     val pendingMyListChanges: Int = 0,
+    val lastSyncedAtMillis: Long? = null,
 ) {
     val totalPendingChanges: Int get() = pendingHistoryChanges + pendingMyListChanges
+}
+
+/**
+ * Honest outcome returned by future multi-device sync coordination.
+ */
+sealed interface SyncBatchResult {
+    data class BackendDisabled(val reason: String) : SyncBatchResult
+    data class Completed(
+        val pushedHistoryCount: Int,
+        val mergedHistoryCount: Int,
+        val pushedMyListCount: Int,
+        val mergedMyListCount: Int,
+        val syncedAtMillis: Long,
+    ) : SyncBatchResult
+    data class Failed(val message: String) : SyncBatchResult
 }
 
 /**
@@ -179,6 +195,43 @@ object PlaybackSyncPolicy {
             result += entry
         }
         return result
+    }
+
+    /**
+     * Builds a clean Recently Watched shelf ordered newest-first, avoiding duplicate IDs
+     * already highlighted in Continue Watching when [excludeContentIds] is supplied.
+     */
+    fun buildRecentlyWatched(
+        history: List<ContinueWatchingEntry>,
+        excludeContentIds: Set<String> = emptySet(),
+        limit: Int = 15,
+    ): List<ContinueWatchingEntry> {
+        if (history.isEmpty() || limit <= 0) return emptyList()
+        return history
+            .asSequence()
+            .filter { it.contentId !in excludeContentIds }
+            .sortedByDescending { it.lastWatchedAt }
+            .distinctBy { it.contentId }
+            .take(limit)
+            .toList()
+    }
+
+    /**
+     * Formats remaining playback duration concisely for Continue Watching cards.
+     */
+    fun formatRemainingLabel(positionMs: Long, durationMs: Long): String {
+        if (durationMs <= 0L) return ""
+        val remainingMs = (durationMs - positionMs).coerceAtLeast(0L)
+        if (remainingMs == 0L) return "Completed"
+        val totalSeconds = remainingMs / 1000L
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val seconds = totalSeconds % 60L
+        return when {
+            hours > 0L -> "${hours}h ${minutes}m left"
+            minutes > 0L -> "${minutes}m left"
+            else -> "${seconds.coerceAtLeast(1L)}s left"
+        }
     }
 
     /**

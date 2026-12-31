@@ -62,6 +62,12 @@ interface MyListDao {
     @Query("UPDATE my_list SET isDeleted = 1, syncStatus = :syncStatus, updatedAtMillis = :updatedAtMillis WHERE profileId = :profileId AND isDeleted = 0")
     suspend fun markAllDeleted(profileId: String, syncStatus: String, updatedAtMillis: Long)
 
+    @Query("UPDATE my_list SET syncStatus = :syncStatus, lastSyncedAtMillis = :syncedAtMillis WHERE profileId = :profileId AND contentId IN (:contentIds)")
+    suspend fun markSynced(profileId: String, contentIds: List<String>, syncStatus: String, syncedAtMillis: Long)
+
+    @Query("DELETE FROM my_list WHERE profileId = :profileId AND isDeleted = 1 AND syncStatus = :syncedStatus")
+    suspend fun purgeSyncedDeletes(profileId: String, syncedStatus: String)
+
     @Query("DELETE FROM my_list WHERE profileId = :profileId AND contentId = :contentId")
     suspend fun deleteById(profileId: String, contentId: String)
 
@@ -73,6 +79,9 @@ interface MyListDao {
 interface WatchHistoryDao {
     @Query("SELECT * FROM watch_history WHERE profileId = :profileId AND isDeleted = 0 ORDER BY lastWatchedAt DESC")
     fun observeHistory(profileId: String): Flow<List<WatchHistoryEntity>>
+
+    @Query("SELECT * FROM watch_history WHERE profileId = :profileId AND isDeleted = 0 ORDER BY lastWatchedAt DESC LIMIT :limit")
+    fun observeRecentlyWatched(profileId: String, limit: Int): Flow<List<WatchHistoryEntity>>
 
     @Query("SELECT * FROM watch_history WHERE profileId = :profileId AND isDeleted = 0 AND completed = 0 AND positionMs > 1000 ORDER BY lastWatchedAt DESC LIMIT 40")
     fun observeContinueWatching(profileId: String): Flow<List<WatchHistoryEntity>>
@@ -97,6 +106,12 @@ interface WatchHistoryDao {
 
     @Query("UPDATE watch_history SET isDeleted = 1, syncStatus = :syncStatus, updatedAtMillis = :updatedAtMillis WHERE profileId = :profileId AND isDeleted = 0")
     suspend fun markAllDeleted(profileId: String, syncStatus: String, updatedAtMillis: Long)
+
+    @Query("UPDATE watch_history SET syncStatus = :syncStatus, lastSyncedAtMillis = :syncedAtMillis WHERE profileId = :profileId AND contentId IN (:contentIds)")
+    suspend fun markSynced(profileId: String, contentIds: List<String>, syncStatus: String, syncedAtMillis: Long)
+
+    @Query("DELETE FROM watch_history WHERE profileId = :profileId AND isDeleted = 1 AND syncStatus = :syncedStatus")
+    suspend fun purgeSyncedDeletes(profileId: String, syncedStatus: String)
 
     @Query("DELETE FROM watch_history WHERE profileId = :profileId AND contentId = :contentId")
     suspend fun deleteById(profileId: String, contentId: String)
@@ -265,6 +280,15 @@ interface NotificationDao {
     @Query("SELECT * FROM notifications WHERE profileId = :profileId ORDER BY createdAtMillis DESC")
     fun observeForProfile(profileId: String): Flow<List<AppNotificationEntity>>
 
+    @Query("SELECT * FROM notifications WHERE profileId = :profileId AND isRead = :isRead ORDER BY createdAtMillis DESC")
+    fun observeByReadState(profileId: String, isRead: Boolean): Flow<List<AppNotificationEntity>>
+
+    @Query("SELECT * FROM notifications WHERE profileId = :profileId AND type = :type ORDER BY createdAtMillis DESC")
+    fun observeByCategory(profileId: String, type: String): Flow<List<AppNotificationEntity>>
+
+    @Query("SELECT COUNT(*) FROM notifications WHERE profileId = :profileId AND isRead = 0")
+    fun observeUnreadCount(profileId: String): Flow<Int>
+
     @Query("SELECT * FROM notifications WHERE notificationId = :notificationId LIMIT 1")
     suspend fun getById(notificationId: String): AppNotificationEntity?
 
@@ -276,6 +300,9 @@ interface NotificationDao {
 
     @Query("UPDATE notifications SET isRead = 1 WHERE notificationId = :notificationId")
     suspend fun markAsRead(notificationId: String)
+
+    @Query("UPDATE notifications SET isRead = 0 WHERE notificationId = :notificationId")
+    suspend fun markAsUnread(notificationId: String)
 
     @Query("UPDATE notifications SET isRead = 1 WHERE profileId = :profileId")
     suspend fun markAllReadForProfile(profileId: String)

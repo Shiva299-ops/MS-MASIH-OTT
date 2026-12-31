@@ -1,6 +1,7 @@
 package com.example.ui.tv.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -366,8 +367,19 @@ fun TvNotificationsScreen(
     onOpenTarget: (String) -> Unit,
     onUpdatePreferences: ((ProfileNotificationPreferences) -> ProfileNotificationPreferences) -> Unit,
     modifier: Modifier = Modifier,
+    onSelectReadFilter: (com.example.domain.model.NotificationReadFilter) -> Unit = {},
+    onDismissError: () -> Unit = {},
+    onNotificationSelected: ((com.example.domain.model.AppNotification) -> Unit)? = null,
 ) {
     var confirmClear by remember { mutableStateOf(false) }
+    val visibleNotifications = if (
+        state.selectedReadFilter == com.example.domain.model.NotificationReadFilter.ALL &&
+        state.selectedCategory == null
+    ) {
+        state.notifications
+    } else {
+        state.filteredNotifications
+    }
 
     LazyColumn(
         modifier = modifier
@@ -383,6 +395,23 @@ fun TvNotificationsScreen(
                 onBack = onBack,
                 testTag = "tv_notifications",
             )
+        }
+
+        if (!state.errorMessage.isNullOrBlank()) {
+            item {
+                TvNoticeBanner(
+                    text = state.errorMessage,
+                    testTag = "tv_notifications_error_banner",
+                )
+            }
+            item {
+                TvFilterPill(
+                    label = "Dismiss Error",
+                    selected = false,
+                    onClick = onDismissError,
+                    testTag = "tv_notif_dismiss_error",
+                )
+            }
         }
 
         if (!state.isRemotePushConfigured) {
@@ -404,19 +433,33 @@ fun TvNotificationsScreen(
             )
         }
 
-        if (state.notifications.isNotEmpty()) {
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (state.unreadCount > 0) {
-                        item {
-                            TvFilterPill(
-                                label = "Mark All Read",
-                                selected = false,
-                                onClick = onMarkAllRead,
-                                testTag = "tv_notif_mark_all_read",
-                            )
-                        }
+        // Read state filter pills + Mark All Read / Clear All actions
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(com.example.domain.model.NotificationReadFilter.entries) { filter ->
+                    val count = when (filter) {
+                        com.example.domain.model.NotificationReadFilter.ALL -> state.notifications.size
+                        com.example.domain.model.NotificationReadFilter.UNREAD -> state.unreadCount
+                        com.example.domain.model.NotificationReadFilter.READ -> state.readCount
                     }
+                    TvFilterPill(
+                        label = "${filter.label} ($count)",
+                        selected = state.selectedReadFilter == filter,
+                        onClick = { onSelectReadFilter(filter) },
+                        testTag = "tv_notif_filter_${filter.name.lowercase()}",
+                    )
+                }
+                if (state.unreadCount > 0) {
+                    item {
+                        TvFilterPill(
+                            label = "Mark All Read",
+                            selected = false,
+                            onClick = onMarkAllRead,
+                            testTag = "tv_notif_mark_all_read",
+                        )
+                    }
+                }
+                if (state.notifications.isNotEmpty()) {
                     item {
                         TvFilterPill(
                             label = "Clear All",
@@ -429,80 +472,158 @@ fun TvNotificationsScreen(
             }
         }
 
-        if (state.notifications.isEmpty()) {
-            item {
-                Surface(
-                    color = GraphiteNavy,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, NavyDivider),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(28.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+        when {
+            state.isLoading -> {
+                item {
+                    Surface(
+                        color = GraphiteNavy,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, NavyDivider),
+                        modifier = Modifier.fillMaxWidth().testTag("tv_notifications_loading"),
                     ) {
-                        Icon(
-                            Icons.Rounded.Notifications,
-                            contentDescription = null,
-                            tint = LogoBlueHighlight,
-                            modifier = Modifier.size(34.dp),
-                        )
                         Text(
-                            text = "You're all caught up",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MetallicSilver,
-                        )
-                        Text(
-                            text = "Release alerts, reminders, and announcements appear here once recorded on this device or synced from the live backend.",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = "Loading notifications…",
+                            style = MaterialTheme.typography.bodyMedium,
                             color = SoftSilver,
+                            modifier = Modifier.padding(24.dp),
                         )
                     }
                 }
             }
-        } else {
-            items(state.notifications, key = { it.notificationId }) { notif ->
-                Surface(
-                    color = if (notif.isRead) GraphiteNavy else ElevatedGraphiteNavy,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, if (notif.isRead) NavyDivider else LogoBlue),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .tvFocusHighlight(shape = RoundedCornerShape(14.dp), focusedScale = 1.01f)
-                        .clickable {
-                            onMarkAsRead(notif.notificationId)
-                            val target = notif.targetContentId ?: notif.targetSeriesId
-                            if (!target.isNullOrBlank()) {
-                                onOpenTarget(target)
-                            }
-                        }
-                        .testTag("tv_notif_item_${notif.notificationId}"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+
+            visibleNotifications.isEmpty() -> {
+                val emptyTitle = when {
+                    state.notifications.isEmpty() -> "You're all caught up"
+                    state.selectedReadFilter == com.example.domain.model.NotificationReadFilter.UNREAD -> "No unread notifications"
+                    else -> "No read notifications"
+                }
+                val emptyMessage = when {
+                    state.notifications.isEmpty() ->
+                        "Release alerts, reminders, and announcements appear here once recorded on this device or synced from the live backend."
+                    state.selectedReadFilter == com.example.domain.model.NotificationReadFilter.UNREAD ->
+                        "All of your saved notifications have been read."
+                    else ->
+                        "Notifications you open or mark as read appear here."
+                }
+                item {
+                    Surface(
+                        color = GraphiteNavy,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, NavyDivider),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(
+                            modifier = Modifier.padding(28.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Notifications,
+                                contentDescription = null,
+                                tint = LogoBlueHighlight,
+                                modifier = Modifier.size(34.dp),
+                            )
                             Text(
-                                text = notif.title,
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = if (notif.isRead) FontWeight.Medium else FontWeight.Bold,
-                                ),
+                                text = emptyTitle,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MetallicSilver,
                             )
                             Text(
-                                text = notif.message,
+                                text = emptyMessage,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = SoftSilver,
                             )
                         }
-                        TvActionChip(
-                            label = "Delete",
-                            icon = Icons.Rounded.Delete,
-                            onClick = { onDelete(notif.notificationId) },
-                            testTag = "tv_notif_delete_${notif.notificationId}",
-                        )
+                    }
+                }
+            }
+
+            else -> {
+                items(visibleNotifications, key = { it.notificationId }) { notif ->
+                    val timeLabel = android.text.format.DateUtils.getRelativeTimeSpanString(
+                        notif.createdAtMillis.coerceAtLeast(1L),
+                        System.currentTimeMillis(),
+                        android.text.format.DateUtils.MINUTE_IN_MILLIS,
+                    ).toString()
+
+                    Surface(
+                        color = if (notif.isRead) GraphiteNavy else ElevatedGraphiteNavy,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, if (notif.isRead) NavyDivider else LogoBlue),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .tvFocusHighlight(shape = RoundedCornerShape(14.dp), focusedScale = 1.01f)
+                            .clickable {
+                                if (onNotificationSelected != null) {
+                                    onNotificationSelected(notif)
+                                } else {
+                                    onMarkAsRead(notif.notificationId)
+                                    val target = notif.targetContentId ?: notif.targetSeriesId
+                                    if (!target.isNullOrBlank()) {
+                                        onOpenTarget(target)
+                                    }
+                                }
+                            }
+                            .testTag("tv_notif_item_${notif.notificationId}"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (!notif.isRead) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                                .background(LogoBlueHighlight),
+                                        )
+                                    }
+                                    Text(
+                                        text = notif.type.label.uppercase(),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = LogoBlueHighlight,
+                                    )
+                                    Text(
+                                        text = "· $timeLabel",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = SoftSilver,
+                                    )
+                                }
+                                Text(
+                                    text = notif.title,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = if (notif.isRead) FontWeight.Medium else FontWeight.Bold,
+                                    ),
+                                    color = MetallicSilver,
+                                )
+                                Text(
+                                    text = notif.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = SoftSilver,
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (!notif.isRead) {
+                                    TvActionChip(
+                                        label = "Read",
+                                        icon = Icons.Rounded.CheckCircle,
+                                        onClick = { onMarkAsRead(notif.notificationId) },
+                                        testTag = "tv_notif_mark_read_${notif.notificationId}",
+                                    )
+                                }
+                                TvActionChip(
+                                    label = "Delete",
+                                    icon = Icons.Rounded.Delete,
+                                    onClick = { onDelete(notif.notificationId) },
+                                    testTag = "tv_notif_delete_${notif.notificationId}",
+                                )
+                            }
+                        }
                     }
                 }
             }

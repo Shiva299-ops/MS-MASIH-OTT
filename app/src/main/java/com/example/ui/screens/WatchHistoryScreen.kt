@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -23,7 +24,10 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -62,17 +66,38 @@ import com.example.ui.theme.SlateDivider
 import com.example.ui.theme.SoftBlueGray
 import com.example.ui.theme.WarningAmber
 
+enum class HistoryFilter(val label: String) {
+    ALL("All"),
+    IN_PROGRESS("In Progress"),
+    COMPLETED("Completed"),
+}
+
 @Composable
 fun WatchHistoryScreen(
     entries: List<ContinueWatchingEntry>,
     onOpenItem: (String) -> Unit,
     onResumeItem: (String) -> Unit = onOpenItem,
+    onWatchAgain: (String) -> Unit = onResumeItem,
     onRemoveItem: (String) -> Unit,
     onClearAll: () -> Unit,
     pendingSyncCount: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     var showClearConfirm by remember { mutableStateOf(false) }
+    var selectedFilter by remember { mutableStateOf(HistoryFilter.ALL) }
+    val inProgressCount = remember(entries) {
+        entries.count { !it.completed && PlayerPlaybackLogic.shouldOfferResume(it) }
+    }
+    val completedCount = remember(entries) {
+        entries.count { it.completed }
+    }
+    val filteredEntries = remember(entries, selectedFilter) {
+        when (selectedFilter) {
+            HistoryFilter.ALL -> entries
+            HistoryFilter.IN_PROGRESS -> entries.filter { !it.completed && PlayerPlaybackLogic.shouldOfferResume(it) }
+            HistoryFilter.COMPLETED -> entries.filter { it.completed }
+        }
+    }
 
     LazyColumn(
         modifier = modifier
@@ -140,6 +165,38 @@ fun WatchHistoryScreen(
             }
         }
 
+        if (entries.isNotEmpty()) {
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.testTag("history_filter_row"),
+                ) {
+                    items(HistoryFilter.entries) { filter ->
+                        val count = when (filter) {
+                            HistoryFilter.ALL -> entries.size
+                            HistoryFilter.IN_PROGRESS -> inProgressCount
+                            HistoryFilter.COMPLETED -> completedCount
+                        }
+                        FilterChip(
+                            selected = selectedFilter == filter,
+                            onClick = { selectedFilter = filter },
+                            label = { Text("${filter.label} ($count)", maxLines = 1) },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("history_filter_${filter.name.lowercase()}"),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ElectricBlue,
+                                selectedLabelColor = PureWhite,
+                                containerColor = CardNavy,
+                                labelColor = SoftBlueGray,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
         if (entries.isEmpty()) {
             item {
                 EmptyCatalogPanel(
@@ -148,12 +205,25 @@ fun WatchHistoryScreen(
                     icon = Icons.Rounded.History,
                 )
             }
+        } else if (filteredEntries.isEmpty()) {
+            item {
+                EmptyCatalogPanel(
+                    title = "No ${selectedFilter.label} Titles",
+                    message = when (selectedFilter) {
+                        HistoryFilter.IN_PROGRESS -> "Unfinished movies and episodes with resume positions appear here."
+                        HistoryFilter.COMPLETED -> "Titles you finish watching will appear here so you can replay them anytime."
+                        HistoryFilter.ALL -> "No watch history entries found."
+                    },
+                    icon = Icons.Rounded.History,
+                )
+            }
         } else {
-            items(entries, key = { "${it.profileId}_${it.contentId}" }) { entry ->
+            items(filteredEntries, key = { "${it.profileId}_${it.contentId}" }) { entry ->
                 WatchHistoryRow(
                     entry = entry,
                     onOpen = { onOpenItem(entry.contentId) },
                     onResume = { onResumeItem(entry.contentId) },
+                    onWatchAgain = { onWatchAgain(entry.contentId) },
                     onRemove = { onRemoveItem(entry.contentId) },
                 )
             }
@@ -199,6 +269,7 @@ private fun WatchHistoryRow(
     entry: ContinueWatchingEntry,
     onOpen: () -> Unit,
     onResume: () -> Unit,
+    onWatchAgain: () -> Unit,
     onRemove: () -> Unit,
 ) {
     val canResume = PlayerPlaybackLogic.shouldOfferResume(entry)
@@ -322,6 +393,28 @@ private fun WatchHistoryRow(
                         )
                         Text(
                             text = " Resume Watching",
+                            color = LightBlue,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            } else if (entry.completed) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(
+                        onClick = onWatchAgain,
+                        modifier = Modifier.height(48.dp).testTag("history_watch_again_${entry.contentId}"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Replay,
+                            contentDescription = null,
+                            tint = LightBlue,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = " Watch Again",
                             color = LightBlue,
                             fontWeight = FontWeight.SemiBold,
                         )

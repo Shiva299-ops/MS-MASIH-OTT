@@ -105,6 +105,8 @@ fun HomeScreen(
     onBrowseGenre: (String) -> Unit = {},
     onBrowseLanguage: (String) -> Unit = {},
     onToggleReminder: (CatalogItem) -> Unit = {},
+    onOpenWatchHistory: () -> Unit = {},
+    onRemoveContinueWatching: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -194,13 +196,45 @@ fun HomeScreen(
         if (uiState.continueWatching.isNotEmpty()) {
             item(key = "continue_watching") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionHeader(title = stringResource(R.string.section_continue_watching))
+                    SectionHeader(
+                        title = stringResource(R.string.section_continue_watching),
+                        actionLabel = stringResource(R.string.action_view_all),
+                        onActionClick = onOpenWatchHistory,
+                    )
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         items(uiState.continueWatching, key = { it.contentId }) { entry ->
-                            WideContinueCard(entry = entry, onClick = { onResumeItem(entry.contentId) })
+                            WideContinueCard(
+                                entry = entry,
+                                onClick = { onResumeItem(entry.contentId) },
+                                onRemove = { onRemoveContinueWatching(entry.contentId) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2b. Recently Watched (Profile-scoped Watch History distinct from Continue Watching)
+        if (uiState.recentlyWatched.isNotEmpty()) {
+            item(key = "recently_watched") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionHeader(
+                        title = stringResource(R.string.section_recently_watched),
+                        actionLabel = stringResource(R.string.action_view_all),
+                        onActionClick = onOpenWatchHistory,
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(uiState.recentlyWatched, key = { "recent_${it.contentId}" }) { entry ->
+                            WideContinueCard(
+                                entry = entry,
+                                onClick = { onOpenItem(entry.contentId) },
+                            )
                         }
                     }
                 }

@@ -258,6 +258,11 @@ fun ContentDetailScreen(
         if (resumeEntry == null) primaryPlayableTarget
         else episodes.firstOrNull { it.contentId == resumeEntry.contentId } ?: primaryPlayableTarget
     }
+    val primaryCompletedEntry = remember(watchHistoryMap, item, primaryPlayableTarget, resumeEntry) {
+        if (resumeEntry != null) null
+        else watchHistoryMap[primaryPlayableTarget.contentId]?.takeIf { it.completed }
+            ?: watchHistoryMap[item.contentId]?.takeIf { it.completed }
+    }
 
     val backdropRes = resolveCatalogBackdrop(item)
     val previewPainter = if (LocalInspectionMode.current) painterResource(backdropRes) else null
@@ -394,6 +399,13 @@ fun ContentDetailScreen(
                             color = LightBlue,
                         )
                     }
+                } else if (primaryCompletedEntry != null) {
+                    Text(
+                        text = "Watched · Completed",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = SoftBlueGray,
+                        modifier = Modifier.testTag("detail_watched_status"),
+                    )
                 }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -420,9 +432,19 @@ fun ContentDetailScreen(
                         )
                     } else {
                         ElectricPrimaryButton(
-                            label = stringResource(R.string.action_watch_now),
-                            icon = Icons.Rounded.PlayArrow,
-                            onClick = { onWatch(primaryPlayableTarget, false) },
+                            label = if (primaryCompletedEntry != null) {
+                                stringResource(R.string.action_replay)
+                            } else {
+                                stringResource(R.string.action_watch_now)
+                            },
+                            icon = if (primaryCompletedEntry != null) Icons.Rounded.Replay else Icons.Rounded.PlayArrow,
+                            onClick = {
+                                if (primaryCompletedEntry != null && onWatchFromBeginning != null) {
+                                    onWatchFromBeginning(primaryPlayableTarget)
+                                } else {
+                                    onWatch(primaryPlayableTarget, false)
+                                }
+                            },
                             modifier = Modifier.weight(1f),
                             enableGlow = true,
                             testTag = "detail_watch_button",
@@ -1381,7 +1403,7 @@ fun VideoPlayerScreen(
             if (nextPos >= durationMs) {
                 isPlaying = false
                 isCompleted = true
-                saveProgressIfValid(durationMs, durationMs)
+                saveProgressIfValid(durationMs, durationMs, force = true)
             } else if (++tick % 5 == 0) {
                 saveProgressIfValid(positionMs, durationMs)
             }
@@ -1397,7 +1419,7 @@ fun VideoPlayerScreen(
                 countdownSeconds--
             }
             if (isActive && !countdownCancelled) {
-                saveProgressIfValid(durationMs, durationMs)
+                saveProgressIfValid(durationMs, durationMs, force = true)
                 onPlayNext(validNextEpisode)
             }
         }
@@ -1449,7 +1471,15 @@ fun VideoPlayerScreen(
 
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
-                if (playing) isCompleted = false
+                if (playing) {
+                    isCompleted = false
+                } else if (!isCompleted && appliedResume && exoPlayer != null) {
+                    val curPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                    val curDur = exoPlayer.duration.coerceAtLeast(0L)
+                    if (curDur > 0L) {
+                        saveProgressIfValid(curPos, curDur, force = true)
+                    }
+                }
             }
 
             override fun onTracksChanged(tracks: Tracks) {
@@ -1511,7 +1541,9 @@ fun VideoPlayerScreen(
                 if (castController?.playbackState?.value?.isConnected != true && (exoPlayer != null || isPreviewMode)) {
                     val pos = exoPlayer?.currentPosition ?: positionMs
                     val dur = exoPlayer?.duration?.coerceAtLeast(0L) ?: durationMs
-                    scope.launch { saveProgressIfValid(pos, dur, force = true) }
+                    if (dur > 0L && (appliedResume || startFromBeginning || pos > PlayerPlaybackLogic.MIN_RESUME_POSITION_MS)) {
+                        scope.launch { saveProgressIfValid(pos, dur, force = true) }
+                    }
                 }
             }
         }
@@ -1520,11 +1552,11 @@ fun VideoPlayerScreen(
         onDispose {
             pipController.setAutoPipEnabled(false)
             if (exoPlayer != null || isPreviewMode) {
-                saveProgressIfValid(
-                    exoPlayer?.currentPosition ?: positionMs,
-                    exoPlayer?.duration?.coerceAtLeast(0L) ?: durationMs,
-                    force = true,
-                )
+                val pos = exoPlayer?.currentPosition ?: positionMs
+                val dur = exoPlayer?.duration?.coerceAtLeast(0L) ?: durationMs
+                if (dur > 0L && (appliedResume || startFromBeginning || pos > PlayerPlaybackLogic.MIN_RESUME_POSITION_MS)) {
+                    saveProgressIfValid(pos, dur, force = true)
+                }
             }
             lifecycleOwner.lifecycle.removeObserver(observer)
             exoPlayer?.removeListener(listener)
@@ -1575,13 +1607,15 @@ fun VideoPlayerScreen(
         )
     }
 
-    fun seekToMs(targetMs: Long) {
+    fun seekToMs(targetMs: Long, commitSave: Boolean = true) {
         val clamped = if (durationMs > 0L) targetMs.coerceIn(0L, durationMs) else targetMs.coerceAtLeast(0L)
         positionMs = clamped
         isCompleted = false
         countdownCancelled = false
         exoPlayer?.seekTo(clamped)
-        saveProgressIfValid(clamped, durationMs, force = true)
+        if (commitSave) {
+            saveProgressIfValid(clamped, durationMs, force = true)
+        }
     }
 
     fun switchToEpisode(target: CatalogItem, isNext: Boolean) {
@@ -2140,7 +2174,8 @@ fun VideoPlayerScreen(
                 if (durationMs > 0L) {
                     Slider(
                         value = positionMs.coerceIn(0L, durationMs).toFloat(),
-                        onValueChange = { seekToMs(it.toLong()) },
+                        onValueChange = { seekToMs(it.toLong(), commitSave = false) },
+                        onValueChangeFinished = { saveProgressIfValid(positionMs, durationMs, force = true) },
                         valueRange = 0f..durationMs.toFloat(),
                         colors = SliderDefaults.colors(
                             thumbColor = ElectricBlue,

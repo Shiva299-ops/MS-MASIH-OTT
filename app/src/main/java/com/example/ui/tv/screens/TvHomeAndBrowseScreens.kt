@@ -133,6 +133,33 @@ fun TvHomeScreen(
             }
         }
 
+        if (uiState.recentlyWatched.isNotEmpty()) {
+            val byId = allItems.associateBy { it.contentId }
+            val recentItems = uiState.recentlyWatched.map { entry ->
+                byId[entry.contentId] ?: CatalogItem(
+                    contentId = entry.contentId,
+                    title = entry.title,
+                    category = entry.category,
+                    posterUrl = entry.posterUrl,
+                    thumbnailUrl = entry.thumbnailUrl,
+                    durationSeconds = (entry.durationMs / 1000L).coerceAtLeast(0L),
+                )
+            }
+            val recentProgressMap = uiState.recentlyWatched.associateBy { it.contentId }
+            item(key = "tv_row_recently_watched") {
+                TvHorizontalShelf(
+                    title = stringResource(R.string.section_recently_watched),
+                    rowKey = "recently_watched",
+                    items = recentItems,
+                    restoredItemKey = navigationState.getRestoredItemKey(TvDestination.HOME, "recently_watched"),
+                    shouldRestoreRow = lastRow == "recently_watched" && restoreFocusTrigger > 0,
+                    onItemFocused = { row, itemKey -> navigationState.rememberFocus(TvDestination.HOME, row, itemKey) },
+                    onItemClick = { item, row, itemKey -> onOpenDetail(item, row, itemKey) },
+                    progressMap = recentProgressMap,
+                )
+            }
+        }
+
         if (uiState.discovery.trendingNow.isNotEmpty()) {
             item(key = "tv_row_trending") {
                 TvHorizontalShelf(

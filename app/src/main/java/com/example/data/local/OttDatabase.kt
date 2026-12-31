@@ -23,7 +23,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SupportMessageEntity::class,
         RegisteredDeviceEntity::class,
     ],
-    version = 15,
+    version = 16,
     exportSchema = true,
 )
 abstract class OttDatabase : RoomDatabase() {
@@ -517,6 +517,13 @@ abstract class OttDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `notification_preferences` ADD COLUMN `contentUpdatesEnabled` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `notification_preferences` ADD COLUMN `accountNotificationsEnabled` INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_3_4,
             MIGRATION_4_5,
@@ -530,6 +537,7 @@ abstract class OttDatabase : RoomDatabase() {
             MIGRATION_12_13,
             MIGRATION_13_14,
             MIGRATION_14_15,
+            MIGRATION_15_16,
         )
 
         /**

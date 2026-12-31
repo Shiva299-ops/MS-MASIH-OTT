@@ -16,6 +16,8 @@ import com.example.domain.model.ContentType
 import com.example.domain.model.NotificationPolicy
 import com.example.domain.model.NotificationType
 import com.example.domain.model.ProfileNotificationPreferences
+import com.example.domain.model.PushNotificationPayload
+import com.example.domain.model.PushRegistrationState
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -66,10 +68,29 @@ class NotificationRepository(
     fun observeNotifications(profileId: String): Flow<List<AppNotification>> =
         notificationDao.observeForProfile(profileId).map { list -> list.map { it.toDomain() } }
 
+    fun observeByReadState(profileId: String, isRead: Boolean): Flow<List<AppNotification>> =
+        notificationDao.observeByReadState(profileId, isRead).map { list -> list.map { it.toDomain() } }
+
+    fun observeByCategory(profileId: String, type: NotificationType): Flow<List<AppNotification>> =
+        notificationDao.observeByCategory(profileId, type.raw).map { list -> list.map { it.toDomain() } }
+
+    fun observeUnreadCount(profileId: String): Flow<Int> =
+        notificationDao.observeUnreadCount(profileId)
+
     fun observePreferences(profileId: String): Flow<ProfileNotificationPreferences> =
         preferencesDao.observeForProfile(profileId).map { entity ->
             entity?.toDomain() ?: ProfileNotificationPreferences(profileId = profileId)
         }
+
+    suspend fun getPushRegistrationState(profileId: String): PushRegistrationState {
+        if (!remotePushConfigured) return PushRegistrationState.NOT_CONFIGURED
+        val prefs = getPreferences(profileId)
+        return if (prefs.masterEnabled || prefs.accountNotificationsEnabled) {
+            PushRegistrationState.READY_FOR_TOKEN_SYNC
+        } else {
+            PushRegistrationState.DISABLED_BY_USER
+        }
+    }
 
     suspend fun getPreferences(profileId: String): ProfileNotificationPreferences =
         preferencesDao.getForProfile(profileId)?.toDomain()
@@ -97,6 +118,10 @@ class NotificationRepository(
 
     suspend fun markAsRead(notificationId: String) {
         notificationDao.markAsRead(notificationId)
+    }
+
+    suspend fun markAsUnread(notificationId: String) {
+        notificationDao.markAsUnread(notificationId)
     }
 
     suspend fun markAllRead(profileId: String) {
@@ -343,6 +368,19 @@ class NotificationRepository(
         }
     }
 
+    suspend fun onRemotePushPayloadReceived(payload: PushNotificationPayload) {
+        onRemotePushReceived(
+            title = payload.title,
+            body = payload.body,
+            typeRaw = payload.typeRaw,
+            targetContentId = payload.targetContentId,
+            targetSeriesId = payload.targetSeriesId,
+            posterUrl = payload.posterUrl,
+            isKidsEligible = payload.isKidsEligible,
+            dedupeKey = payload.dedupeKey,
+        )
+    }
+
     override suspend fun onRemotePushReceived(
         title: String,
         body: String,
@@ -395,6 +433,8 @@ class NotificationRepository(
         myListUpdatesEnabled = myListUpdatesEnabled,
         continueWatchingEnabled = continueWatchingEnabled,
         announcementsEnabled = announcementsEnabled,
+        contentUpdatesEnabled = contentUpdatesEnabled,
+        accountNotificationsEnabled = accountNotificationsEnabled,
         updatedAtMillis = updatedAtMillis,
     )
 
@@ -408,6 +448,8 @@ class NotificationRepository(
         myListUpdatesEnabled = myListUpdatesEnabled,
         continueWatchingEnabled = continueWatchingEnabled,
         announcementsEnabled = announcementsEnabled,
+        contentUpdatesEnabled = contentUpdatesEnabled,
+        accountNotificationsEnabled = accountNotificationsEnabled,
         updatedAtMillis = updatedAtMillis,
     )
 

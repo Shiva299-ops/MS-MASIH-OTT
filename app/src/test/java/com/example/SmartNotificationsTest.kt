@@ -19,9 +19,13 @@ import com.example.domain.model.BackendState
 import com.example.domain.model.CatalogItem
 import com.example.domain.model.ContentCategory
 import com.example.domain.model.ContentType
+import com.example.domain.model.NotificationNavigationTarget
 import com.example.domain.model.NotificationPolicy
+import com.example.domain.model.NotificationReadFilter
 import com.example.domain.model.NotificationType
 import com.example.domain.model.ProfileNotificationPreferences
+import com.example.domain.model.PushNotificationPayload
+import com.example.domain.model.PushRegistrationState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -385,5 +389,274 @@ class SmartNotificationsTest {
         assertTrue(rescheduledFlags.contains("up_kids" to true))
         assertTrue(rescheduledFlags.contains("up_general" to false))
         assertEquals(2, rescheduledFlags.size)
+    }
+
+    @Test
+    fun allSevenCategories_persist_andAccountAlertBypassesMasterOffWhenEnabled() = runTest {
+        seedProfiles()
+        val categories = listOf(
+            NotificationType.NEW_MOVIE,
+            NotificationType.NEW_SERIES,
+            NotificationType.NEW_EPISODE,
+            NotificationType.CONTINUE_WATCHING,
+            NotificationType.ANNOUNCEMENT,
+            NotificationType.CONTENT_UPDATE,
+            NotificationType.ACCOUNT_IMPORTANT,
+        )
+        categories.forEachIndexed { idx, type ->
+            val saved = repository.recordNotification(
+                profileId = defaultProfileId,
+                dedupeKey = "cat_${type.raw}_$idx",
+                type = type,
+                title = "Alert ${type.label}",
+                message = type.description,
+                targetContentId = "cid_$idx",
+            )
+            assertNotNull("Expected notification saved for $type", saved)
+        }
+        assertEquals(7, repository.observeNotifications(defaultProfileId).first().size)
+        assertEquals(7, repository.observeUnreadCount(defaultProfileId).first())
+
+        // Disable master toggle while keeping accountNotificationsEnabled = true
+        repository.updatePreferences(
+            repository.getPreferences(defaultProfileId).copy(
+                masterEnabled = false,
+                accountNotificationsEnabled = true,
+            ),
+        )
+        val blockedUpdate = repository.recordNotification(
+            profileId = defaultProfileId,
+            dedupeKey = NotificationPolicy.contentUpdateDedupeKey("m1", "4k_audio"),
+            type = NotificationType.CONTENT_UPDATE,
+            title = "4K Update",
+            message = "Should be blocked when master is off",
+        )
+        val allowedAccount = repository.recordNotification(
+            profileId = defaultProfileId,
+            dedupeKey = NotificationPolicy.accountAlertDedupeKey("sec_01"),
+            type = NotificationType.ACCOUNT_IMPORTANT,
+            title = "Security Notice",
+            message = "Allowed while account alerts are enabled",
+        )
+        assertNull(blockedUpdate)
+        assertNotNull(allowedAccount)
+
+        // Explicitly turn off accountNotificationsEnabled -> blocked
+        repository.updatePreferences(
+            repository.getPreferences(defaultProfileId).copy(accountNotificationsEnabled = false),
+        )
+        val blockedAccount = repository.recordNotification(
+            profileId = defaultProfileId,
+            dedupeKey = NotificationPolicy.accountAlertDedupeKey("sec_02"),
+            type = NotificationType.ACCOUNT_IMPORTANT,
+            title = "Security Notice 2",
+            message = "Should be blocked",
+        )
+        assertNull(blockedAccount)
+    }
+
+    @Test
+    fun filtering_markUnread_unreadCountFlow_andBadgeFormatting() = runTest {
+        seedProfiles()
+        val n1 = repository.recordNotification(defaultProfileId, "f1", NotificationType.NEW_MOVIE, "Movie 1", "Desc 1", targetContentId = "m1")!!
+        val n2 = repository.recordNotification(defaultProfileId, "f2", NotificationType.CONTENT_UPDATE, "Update 1", "Desc 2", targetContentId = "m2")!!
+        repository.markAsRead(n1.notificationId)
+
+        assertEquals(1, repository.observeUnreadCount(defaultProfileId).first())
+        assertEquals(1, repository.observeByReadState(defaultProfileId, isRead = false).first().size)
+        assertEquals(1, repository.observeByReadState(defaultProfileId, isRead = true).first().size)
+        assertEquals(1, repository.observeByCategory(defaultProfileId, NotificationType.CONTENT_UPDATE).first().size)
+
+        val all = repository.observeNotifications(defaultProfileId).first()
+        assertEquals(2, NotificationPolicy.filterNotifications(all, NotificationReadFilter.ALL).size)
+        assertEquals(listOf(n2.notificationId), NotificationPolicy.filterNotifications(all, NotificationReadFilter.UNREAD).map { it.notificationId })
+        assertEquals(listOf(n1.notificationId), NotificationPolicy.filterNotifications(all, NotificationReadFilter.READ).map { it.notificationId })
+        assertEquals(1, NotificationPolicy.filterNotifications(all, NotificationReadFilter.UNREAD, NotificationType.CONTENT_UPDATE).size)
+        assertTrue(NotificationPolicy.filterNotifications(all, NotificationReadFilter.READ, NotificationType.CONTENT_UPDATE).isEmpty())
+
+        // Mark n1 unread again -> unread count updates immediately to 2
+        repository.markAsUnread(n1.notificationId)
+        assertEquals(2, repository.observeUnreadCount(defaultProfileId).first())
+
+        // Mark all read -> 0 unread, badge hidden
+        repository.markAllRead(defaultProfileId)
+        assertEquals(0, repository.observeUnreadCount(defaultProfileId).first())
+        assertEquals("", NotificationPolicy.formatBadgeCount(0))
+        assertEquals("", NotificationPolicy.formatBadgeCount(-3))
+        assertEquals("7", NotificationPolicy.formatBadgeCount(7))
+        assertEquals("99", NotificationPolicy.formatBadgeCount(99))
+        assertEquals("99+", NotificationPolicy.formatBadgeCount(120))
+    }
+
+    @Test
+    fun navigationTargetResolution_handlesResume_detail_fallback_missing_andInbox() {
+        val available = setOf("movie_1", "series_1", "ep_1")
+        val resumable = setOf("movie_1")
+
+        val resumeNotif = AppNotification(
+            notificationId = "n1", profileId = defaultProfileId, dedupeKey = "d1",
+            type = NotificationType.CONTINUE_WATCHING, title = "Resume", message = "Keep watching",
+            targetContentId = "movie_1",
+        )
+        assertEquals(
+            NotificationNavigationTarget.ResumePlayback("movie_1"),
+            NotificationPolicy.resolveNavigationTarget(resumeNotif, available, resumable),
+        )
+
+        val nonResumableContinue = resumeNotif.copy(targetContentId = "ep_1")
+        assertEquals(
+            NotificationNavigationTarget.OpenContentDetail("ep_1"),
+            NotificationPolicy.resolveNavigationTarget(nonResumableContinue, available, resumable),
+        )
+
+        val missingEpisodeWithSeries = AppNotification(
+            notificationId = "n2", profileId = defaultProfileId, dedupeKey = "d2",
+            type = NotificationType.NEW_EPISODE, title = "Ep removed", message = "Fallback",
+            targetContentId = "ep_deleted", targetSeriesId = "series_1",
+        )
+        assertEquals(
+            NotificationNavigationTarget.OpenContentDetail("series_1"),
+            NotificationPolicy.resolveNavigationTarget(missingEpisodeWithSeries, available, resumable),
+        )
+
+        val missingMovie = AppNotification(
+            notificationId = "n3", profileId = defaultProfileId, dedupeKey = "d3",
+            type = NotificationType.NEW_MOVIE, title = "Removed", message = "Gone",
+            targetContentId = "missing_999",
+        )
+        assertTrue(
+            NotificationPolicy.resolveNavigationTarget(missingMovie, available, resumable)
+                is NotificationNavigationTarget.UnavailableContent,
+        )
+
+        val announcementOnly = AppNotification(
+            notificationId = "n4", profileId = defaultProfileId, dedupeKey = "d4",
+            type = NotificationType.ANNOUNCEMENT, title = "Platform News", message = "Info only",
+        )
+        assertEquals(
+            NotificationNavigationTarget.StayInInbox,
+            NotificationPolicy.resolveNavigationTarget(announcementOnly, available, resumable),
+        )
+    }
+
+    @Test
+    fun appRestartPersistence_fileBackedDatabaseRetainsNotificationsAndReadState() = runTest {
+        val dbFile = context.getDatabasePath("test_notif_restart.db")
+        SQLiteDatabase.deleteDatabase(dbFile)
+
+        val firstDb = Room.databaseBuilder(context, OttDatabase::class.java, dbFile.name)
+            .allowMainThreadQueries()
+            .build()
+        val firstRepo = NotificationRepository(
+            notificationDao = firstDb.notificationDao(),
+            preferencesDao = firstDb.notificationPreferencesDao(),
+            catalogSeenStateDao = firstDb.catalogSeenStateDao(),
+            profileDao = firstDb.profileDao(),
+            myListDao = firstDb.myListDao(),
+            reminderDao = firstDb.comingSoonReminderDao(),
+            clock = { fakeNow },
+        )
+        firstDb.profileDao().upsert(
+            UserProfileEntity(defaultProfileId, "Main Viewer", "avatar_1", isKids = false, isActive = true, createdAt = fakeNow, isPrimary = true),
+        )
+        val n1 = firstRepo.recordNotification(defaultProfileId, "r1", NotificationType.NEW_MOVIE, "Persisted Movie", "Saved across restart", targetContentId = "m1")!!
+        firstRepo.recordNotification(defaultProfileId, "r2", NotificationType.ACCOUNT_IMPORTANT, "Persisted Alert", "Unread across restart")
+        firstRepo.markAsRead(n1.notificationId)
+        firstDb.close()
+
+        val reopenedDb = Room.databaseBuilder(context, OttDatabase::class.java, dbFile.name)
+            .allowMainThreadQueries()
+            .build()
+        val reopenedRepo = NotificationRepository(
+            notificationDao = reopenedDb.notificationDao(),
+            preferencesDao = reopenedDb.notificationPreferencesDao(),
+            catalogSeenStateDao = reopenedDb.catalogSeenStateDao(),
+            profileDao = reopenedDb.profileDao(),
+            myListDao = reopenedDb.myListDao(),
+            reminderDao = reopenedDb.comingSoonReminderDao(),
+            clock = { fakeNow },
+        )
+        val items = reopenedRepo.observeNotifications(defaultProfileId).first()
+        assertEquals(2, items.size)
+        assertEquals(1, reopenedRepo.observeUnreadCount(defaultProfileId).first())
+        assertTrue(items.first { it.dedupeKey == "r1" }.isRead)
+        assertEquals(false, items.first { it.dedupeKey == "r2" }.isRead)
+        reopenedDb.close()
+        SQLiteDatabase.deleteDatabase(dbFile)
+    }
+
+    @Test
+    fun migration_15_16_preservesPreferencesAndAddsNewCategoryColumns() {
+        val dbFile = context.getDatabasePath("test_mig_15_16.db")
+        SQLiteDatabase.deleteDatabase(dbFile)
+        val callback = object : SupportSQLiteOpenHelper.Callback(15) {
+            override fun onCreate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `notification_preferences` (
+                        `profileId` TEXT NOT NULL,
+                        `masterEnabled` INTEGER NOT NULL,
+                        `newMoviesEnabled` INTEGER NOT NULL,
+                        `newSeriesEnabled` INTEGER NOT NULL,
+                        `newEpisodesEnabled` INTEGER NOT NULL,
+                        `comingSoonEnabled` INTEGER NOT NULL,
+                        `myListUpdatesEnabled` INTEGER NOT NULL,
+                        `continueWatchingEnabled` INTEGER NOT NULL,
+                        `announcementsEnabled` INTEGER NOT NULL,
+                        `updatedAtMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`profileId`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "INSERT INTO `notification_preferences` VALUES ('p_main', 1, 0, 1, 1, 1, 0, 1, 1, 12345)",
+                )
+            }
+
+            override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        }
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbFile.name)
+                .callback(callback)
+                .build(),
+        )
+        val sqlDb = helper.writableDatabase
+        OttDatabase.MIGRATION_15_16.migrate(sqlDb)
+
+        sqlDb.query(
+            "SELECT newMoviesEnabled, myListUpdatesEnabled, contentUpdatesEnabled, accountNotificationsEnabled FROM notification_preferences WHERE profileId = 'p_main'",
+        ).use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals(0, c.getInt(0))
+            assertEquals(0, c.getInt(1))
+            assertEquals(1, c.getInt(2))
+            assertEquals(1, c.getInt(3))
+        }
+        helper.close()
+        SQLiteDatabase.deleteDatabase(dbFile)
+    }
+
+    @Test
+    fun pushReadiness_keepsFcmDisabled_andDeduplicatesIncomingPayload() = runTest {
+        seedProfiles()
+        assertEquals(false, repository.isRemotePushConfigured)
+        assertEquals(PushRegistrationState.NOT_CONFIGURED, repository.getPushRegistrationState(defaultProfileId))
+
+        val payload = PushNotificationPayload(
+            title = "Content Quality Upgraded",
+            body = "Full HD stream now available.",
+            typeRaw = NotificationType.CONTENT_UPDATE.raw,
+            targetContentId = "movie_1",
+            dedupeKey = NotificationPolicy.contentUpdateDedupeKey("movie_1", "hd_upgrade"),
+        )
+        repository.onRemotePushPayloadReceived(payload)
+        repository.onRemotePushPayloadReceived(payload)
+
+        val stored = repository.observeNotifications(defaultProfileId).first()
+        assertEquals(1, stored.size)
+        assertEquals(NotificationType.CONTENT_UPDATE, stored.first().type)
+        assertEquals(MsMasihNotificationManager.CHANNEL_RELEASES, MsMasihNotificationManager.channelFor(NotificationType.CONTENT_UPDATE))
+        assertEquals(MsMasihNotificationManager.CHANNEL_ANNOUNCEMENTS, MsMasihNotificationManager.channelFor(NotificationType.ACCOUNT_IMPORTANT))
     }
 }

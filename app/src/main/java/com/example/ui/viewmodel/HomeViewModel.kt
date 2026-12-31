@@ -11,6 +11,7 @@ import com.example.domain.model.CatalogItem
 import com.example.domain.model.ContentCategory
 import com.example.domain.model.ContinueWatchingEntry
 import com.example.domain.model.HomeDiscoverySections
+import com.example.domain.model.PlaybackSyncPolicy
 import com.example.domain.model.SmartDiscoveryEngine
 import com.example.domain.model.UserProfile
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -29,6 +30,7 @@ data class HomeUiState(
     val featuredItem: CatalogItem? = null,
     val featuredItems: List<CatalogItem> = emptyList(),
     val continueWatching: List<ContinueWatchingEntry> = emptyList(),
+    val recentlyWatched: List<ContinueWatchingEntry> = emptyList(),
     val discovery: HomeDiscoverySections = HomeDiscoverySections(),
     val reminderIds: Set<String> = emptySet(),
     val myListIds: Set<String> = emptySet(),
@@ -101,6 +103,12 @@ class HomeViewModel(
             watchHistory = signals.watchHistory,
             continueWatching = signals.continueWatching,
         )
+        val continueIds = signals.continueWatching.map { it.contentId }.toSet()
+        val recentlyWatched = PlaybackSyncPolicy.buildRecentlyWatched(
+            history = signals.watchHistory,
+            excludeContentIds = continueIds,
+            limit = 15,
+        )
         HomeUiState(
             backendState = backend,
             activeProfile = signals.profile,
@@ -108,6 +116,7 @@ class HomeViewModel(
             featuredItem = discovery.featuredItems.firstOrNull(),
             featuredItems = discovery.featuredItems,
             continueWatching = signals.continueWatching,
+            recentlyWatched = recentlyWatched,
             discovery = discovery,
             reminderIds = reminders,
             myListIds = signals.savedIds,
@@ -132,6 +141,13 @@ class HomeViewModel(
     fun toggleMyList(item: CatalogItem) {
         viewModelScope.launch {
             userDataRepository.toggleMyList(item, uiState.value.activeProfile.profileId)
+        }
+    }
+
+    fun removeFromContinueWatching(contentId: String) {
+        viewModelScope.launch {
+            userDataRepository.removeFromHistory(contentId, uiState.value.activeProfile.profileId)
+            _feedbackMessage.value = "Removed from Continue Watching."
         }
     }
 

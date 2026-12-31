@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.History
@@ -35,11 +36,13 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -73,7 +76,10 @@ import com.example.domain.model.AppConfigStatus
 import com.example.domain.model.BackendState
 import com.example.domain.model.CatalogItem
 import com.example.domain.model.ContentCategory
+import com.example.domain.model.ContinueWatchingEntry
 import com.example.domain.model.MediaTypeFilter
+import com.example.domain.model.PlaybackSyncPolicy
+import com.example.ui.player.PlayerPlaybackLogic
 import com.example.ui.components.BackendStatusBanner
 import com.example.ui.components.EmptyCatalogPanel
 import com.example.ui.components.LocalPreviewMicroBadge
@@ -630,8 +636,12 @@ fun MyListScreen(
     onOpenItem: (String) -> Unit,
     onRemoveItem: (String) -> Unit,
     onClearAll: () -> Unit,
+    pendingSyncCount: Int = 0,
+    watchHistoryMap: Map<String, ContinueWatchingEntry> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
+    var showClearConfirm by remember { mutableStateOf(false) }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -646,14 +656,54 @@ fun MyListScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text("My List", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
-                    Text("Profile-scoped local watchlist · Sync-ready", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = if (items.isEmpty()) {
+                            "Profile-scoped local watchlist"
+                        } else {
+                            "${items.size} saved title${if (items.size == 1) "" else "s"} · Saved locally"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 if (items.isNotEmpty()) {
-                    TextButton(onClick = onClearAll, modifier = Modifier.height(48.dp)) {
+                    TextButton(
+                        onClick = { showClearConfirm = true },
+                        modifier = Modifier.height(48.dp).testTag("my_list_clear_all_button"),
+                    ) {
                         Text("Clear All", color = MaterialTheme.colorScheme.primary)
                     }
+                }
+            }
+        }
+
+        item {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .testTag("my_list_local_sync_notice"),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(0.75.dp, WarningAmber.copy(alpha = 0.45f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = WarningAmber, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = if (pendingSyncCount > 0) {
+                            "Stored locally ($pendingSyncCount pending change${if (pendingSyncCount == 1) "" else "s"}). Cross-device sync activates once a backend is connected."
+                        } else {
+                            "Stored locally on this device. Cross-device sync activates once an account backend is connected."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
@@ -674,9 +724,43 @@ fun MyListScreen(
                     trailingIcon = Icons.Rounded.DeleteOutline,
                     trailingContentDescription = stringResource(R.string.cd_remove_list),
                     onTrailingClick = { onRemoveItem(item.contentId) },
+                    watchEntry = watchHistoryMap[item.contentId],
                 )
             }
         }
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = { Text("Clear My List?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Remove all saved titles from My List on this device?",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearConfirm = false
+                        onClearAll()
+                    },
+                    modifier = Modifier.height(48.dp).testTag("my_list_confirm_clear_all_button"),
+                ) {
+                    Text("Clear List", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showClearConfirm = false },
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Text("Cancel", color = LightBlue)
+                }
+            },
+        )
     }
 }
 
@@ -802,6 +886,7 @@ private fun CompactMediaRow(
     trailingIcon: androidx.compose.ui.graphics.vector.ImageVector?,
     trailingContentDescription: String? = null,
     onTrailingClick: (() -> Unit)?,
+    watchEntry: ContinueWatchingEntry? = null,
 ) {
     Surface(
         modifier = Modifier
@@ -880,6 +965,35 @@ private fun CompactMediaRow(
                     }
                     if (item.isLocalPreview) {
                         LocalPreviewMicroBadge()
+                    }
+                }
+                if (watchEntry != null) {
+                    val canResume = PlayerPlaybackLogic.shouldOfferResume(watchEntry)
+                    if (canResume) {
+                        LinearProgressIndicator(
+                            progress = { watchEntry.progressFraction },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp)),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        )
+                        val remaining = PlaybackSyncPolicy.formatRemainingLabel(watchEntry.positionMs, watchEntry.durationMs)
+                        if (remaining.isNotBlank()) {
+                            Text(
+                                text = "In Progress · $remaining",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LightBlue,
+                            )
+                        }
+                    } else if (watchEntry.completed) {
+                        Text(
+                            text = "Watched",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }

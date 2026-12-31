@@ -126,6 +126,7 @@ fun TvNavigationRail(
     selectedDestination: TvDestination,
     onSelectDestination: (TvDestination) -> Unit,
     modifier: Modifier = Modifier,
+    unreadNotificationsCount: Int = 0,
 ) {
     Surface(
         color = GraphiteNavy,
@@ -174,6 +175,7 @@ fun TvNavigationRail(
 
             Spacer(Modifier.height(10.dp))
 
+            val badgeText = com.example.domain.model.NotificationPolicy.formatBadgeCount(unreadNotificationsCount)
             TvDestination.entries.forEach { destination ->
                 val isSelected = selectedDestination == destination
                 var isFocused by remember { mutableStateOf(false) }
@@ -228,7 +230,25 @@ fun TvNavigationRail(
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
+                        if (destination == TvDestination.PROFILE && badgeText.isNotEmpty()) {
+                            Surface(
+                                shape = CircleShape,
+                                color = if (isFocused) PureCrispWhite else LogoBlueHighlight,
+                                modifier = Modifier.testTag("tv_rail_notif_badge"),
+                            ) {
+                                Text(
+                                    text = badgeText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                    ),
+                                    color = if (isFocused) LogoBlue else GraphiteNavy,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }

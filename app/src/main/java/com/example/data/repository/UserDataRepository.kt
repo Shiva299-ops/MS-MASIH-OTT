@@ -16,6 +16,7 @@ import com.example.domain.model.PlaybackSyncPolicy
 import com.example.domain.model.PlaybackSyncSummary
 import com.example.domain.model.ProfileOperationResult
 import com.example.domain.model.ProfilePolicy
+import com.example.domain.model.SyncBatchResult
 import com.example.domain.model.SyncRecordStatus
 import com.example.domain.model.SyncResolutionWinner
 import com.example.domain.model.UnconnectedPlaybackSyncGateway
@@ -25,6 +26,7 @@ import com.example.ui.components.BuiltInAvatars
 import com.example.ui.player.PlayerPlaybackLogic
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -77,8 +79,15 @@ class UserDataRepository(
         }
     }
 
+    private val _lastSyncedAtMillis = MutableStateFlow<Long?>(null)
+
     val watchHistory: Flow<List<ContinueWatchingEntry>> = activeProfile.flatMapLatest { profile ->
         watchHistoryDao.observeHistory(profile.profileId).map { list -> list.map { it.toDomain() } }
+    }
+
+    val recentlyWatched: Flow<List<ContinueWatchingEntry>> = activeProfile.flatMapLatest { profile ->
+        watchHistoryDao.observeRecentlyWatched(profile.profileId, RECENTLY_WATCHED_LIMIT)
+            .map { list -> list.map { it.toDomain() } }
     }
 
     val watchHistoryMap: Flow<Map<String, ContinueWatchingEntry>> = watchHistory.map { list ->
@@ -89,12 +98,14 @@ class UserDataRepository(
         combine(
             watchHistoryDao.observePendingSyncCount(profile.profileId),
             myListDao.observePendingSyncCount(profile.profileId),
-        ) { pendingHistory, pendingMyList ->
+            _lastSyncedAtMillis,
+        ) { pendingHistory, pendingMyList, lastSynced ->
             PlaybackSyncSummary(
                 isBackendConfigured = playbackSyncGateway.isBackendConfigured,
                 isCloudSyncActive = playbackSyncGateway.isBackendConfigured && playbackSyncGateway.isAuthenticated,
                 pendingHistoryChanges = pendingHistory,
                 pendingMyListChanges = pendingMyList,
+                lastSyncedAtMillis = lastSynced,
             )
         }
     }
@@ -222,6 +233,13 @@ class UserDataRepository(
         val now = clock()
         val safeDur = durationMs.coerceAtLeast(0L)
         val safePos = if (safeDur > 0L) positionMs.coerceIn(0L, safeDur) else positionMs.coerceAtLeast(0L)
+        // Guard against clobbering existing saved progress with an uninitialized 0/0 snapshot.
+        if (safeDur <= 0L && safePos == 0L) {
+            val existing = watchHistoryDao.getById(profileId, item.contentId)
+            if (existing != null && (existing.positionMs > 0L || existing.completed)) {
+                return
+            }
+        }
         val completed = PlayerPlaybackLogic.isPlaybackCompleted(safePos, safeDur)
         val resolvedEpisodeId = if (item.contentType == ContentType.EPISODE) item.contentId else null
         val entry = WatchHistoryEntity(
@@ -246,6 +264,43 @@ class UserDataRepository(
         )
         watchHistoryDao.upsert(entry)
         onProgressSaved(profileId, item, safePos, safeDur, completed)
+    }
+
+    /**
+     * Resets an item's playback progress to 0ms cleanly (used by explicit Start Over / Watch Again).
+     */
+    suspend fun resetWatchProgress(
+        item: CatalogItem,
+        profileId: String = DEFAULT_PROFILE_ID,
+    ) {
+        val existing = watchHistoryDao.getById(profileId, item.contentId)
+        val now = clock()
+        val durationMs = existing?.durationMs?.takeIf { it > 0L }
+            ?: (item.durationSeconds * 1000L).coerceAtLeast(0L)
+        val resolvedEpisodeId = if (item.contentType == ContentType.EPISODE) item.contentId else existing?.episodeId
+        watchHistoryDao.upsert(
+            WatchHistoryEntity(
+                profileId = profileId,
+                contentId = item.contentId,
+                seriesId = item.seriesId ?: existing?.seriesId,
+                title = item.title,
+                categoryId = item.category.id,
+                posterUrl = item.posterUrl.ifBlank { existing?.posterUrl.orEmpty() },
+                thumbnailUrl = item.thumbnailUrl.ifBlank { existing?.thumbnailUrl.orEmpty() },
+                positionMs = 0L,
+                durationMs = durationMs,
+                lastWatchedAt = now,
+                completed = false,
+                contentType = item.contentType.raw,
+                episodeId = resolvedEpisodeId,
+                seasonNumber = item.seasonNumber ?: existing?.seasonNumber,
+                episodeNumber = item.episodeNumber ?: existing?.episodeNumber,
+                updatedAtMillis = now,
+                syncStatus = SyncRecordStatus.PENDING_UPLOAD.id,
+                isDeleted = false,
+            ),
+        )
+        onProgressSaved(profileId, item, 0L, durationMs, false)
     }
 
     suspend fun getSavedPositionMs(contentId: String, profileId: String = DEFAULT_PROFILE_ID): Long {
@@ -326,6 +381,73 @@ class UserDataRepository(
             appliedCount++
         }
         return appliedCount
+    }
+
+    /**
+     * Future multi-device sync coordinator.
+     * Safely reports [SyncBatchResult.BackendDisabled] while runtime cloud sync is disabled.
+     * When a live authenticated [PlaybackSyncGateway] is supplied, pushes pending changes,
+     * marks acknowledged items SYNCED, purges synced delete tombstones, and merges remote updates.
+     */
+    suspend fun syncPendingChanges(profileId: String = DEFAULT_PROFILE_ID): SyncBatchResult {
+        if (!playbackSyncGateway.isBackendConfigured) {
+            return SyncBatchResult.BackendDisabled("Cloud sync is disabled because no backend is connected.")
+        }
+        if (!playbackSyncGateway.isAuthenticated) {
+            return SyncBatchResult.BackendDisabled("Sign in with an account to synchronize across devices.")
+        }
+
+        val now = clock()
+        val sinceMs = _lastSyncedAtMillis.value ?: 0L
+
+        val pendingHistory = watchHistoryDao.getPendingSync(profileId).map { it.toSyncRecord() }
+        val pushedHistoryIds = if (pendingHistory.isNotEmpty()) {
+            val pushResult = playbackSyncGateway.pushWatchHistoryChanges(pendingHistory)
+            val ackIds = pushResult.getOrElse { err ->
+                return SyncBatchResult.Failed(err.message ?: "Unable to push watch history changes.")
+            }
+            if (ackIds.isNotEmpty()) {
+                watchHistoryDao.markSynced(profileId, ackIds, SyncRecordStatus.SYNCED.id, now)
+                watchHistoryDao.purgeSyncedDeletes(profileId, SyncRecordStatus.SYNCED.id)
+            }
+            ackIds.size
+        } else {
+            0
+        }
+
+        val pendingMyList = myListDao.getPendingSync(profileId).map { it.toSyncRecord() }
+        val pushedMyListIds = if (pendingMyList.isNotEmpty()) {
+            val pushResult = playbackSyncGateway.pushMyListChanges(pendingMyList)
+            val ackIds = pushResult.getOrElse { err ->
+                return SyncBatchResult.Failed(err.message ?: "Unable to push My List changes.")
+            }
+            if (ackIds.isNotEmpty()) {
+                myListDao.markSynced(profileId, ackIds, SyncRecordStatus.SYNCED.id, now)
+                myListDao.purgeSyncedDeletes(profileId, SyncRecordStatus.SYNCED.id)
+            }
+            ackIds.size
+        } else {
+            0
+        }
+
+        val remoteHistory = playbackSyncGateway.pullWatchHistoryChanges(sinceMs).getOrElse { err ->
+            return SyncBatchResult.Failed(err.message ?: "Unable to pull watch history updates.")
+        }
+        val mergedHistory = mergeRemoteWatchHistory(remoteHistory, profileId)
+
+        val remoteMyList = playbackSyncGateway.pullMyListChanges(sinceMs).getOrElse { err ->
+            return SyncBatchResult.Failed(err.message ?: "Unable to pull My List updates.")
+        }
+        val mergedMyList = mergeRemoteMyList(remoteMyList, profileId)
+
+        _lastSyncedAtMillis.value = now
+        return SyncBatchResult.Completed(
+            pushedHistoryCount = pushedHistoryIds,
+            mergedHistoryCount = mergedHistory,
+            pushedMyListCount = pushedMyListIds,
+            mergedMyListCount = mergedMyList,
+            syncedAtMillis = now,
+        )
     }
 
     private fun UserProfileEntity.toDomain(): UserProfile = UserProfile(
@@ -437,5 +559,6 @@ class UserDataRepository(
 
     companion object {
         const val DEFAULT_PROFILE_ID = "default_main_profile"
+        const val RECENTLY_WATCHED_LIMIT = 20
     }
 }

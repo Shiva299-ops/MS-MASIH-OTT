@@ -43,6 +43,8 @@ import com.example.domain.model.CatalogItem
 import com.example.domain.model.ContentCategory
 import com.example.domain.model.ContentType
 import com.example.domain.model.DownloadQualityOption
+import com.example.domain.model.NotificationNavigationTarget
+import com.example.domain.model.NotificationPolicy
 import com.example.domain.model.SmartDiscoveryEngine
 import com.example.domain.model.UserProfile
 import com.example.ui.navigation.PendingNotificationTap
@@ -469,6 +471,7 @@ fun MsMasihTvApp(
                     onSelectDestination = { destination ->
                         syncRoute(navState.selectTab(destination))
                     },
+                    unreadNotificationsCount = notifUiState.unreadCount,
                 )
 
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
@@ -622,23 +625,52 @@ fun MsMasihTvApp(
                                         onBack = returnFromSubScreen,
                                         onOpenItem = { contentId -> syncRoute(navState.openDetail(contentId)) },
                                         onResumeItem = { contentId -> syncRoute(navState.openPlayer(contentId, isTrailer = false)) },
+                                        onWatchAgain = { contentId ->
+                                            syncRoute(navState.openPlayer(contentId, isTrailer = false, startFromBeginning = true))
+                                        },
                                         onRemoveItem = profileViewModel::removeHistoryItem,
                                         onClearAll = profileViewModel::clearHistory,
                                     )
                                 }
 
-                                TvProfileSubScreen.NOTIFICATIONS -> TvNotificationsScreen(
-                                    state = notifUiState,
-                                    onBack = returnFromSubScreen,
-                                    onMarkAsRead = notificationViewModel::markAsRead,
-                                    onMarkAllRead = notificationViewModel::markAllRead,
-                                    onDelete = notificationViewModel::deleteNotification,
-                                    onClearAll = notificationViewModel::clearAll,
-                                    onOpenTarget = { targetId ->
-                                        syncRoute(navState.openDetail(targetId))
-                                    },
-                                    onUpdatePreferences = notificationViewModel::updatePreferences,
-                                )
+                                TvProfileSubScreen.NOTIFICATIONS -> {
+                                    val availableIds = remember(allItems) {
+                                        allItems.map { it.contentId }.toSet()
+                                    }
+                                    val resumableIds = remember(watchHistoryMap) {
+                                        watchHistoryMap.filterValues { !it.completed && it.positionMs >= NotificationPolicy.MIN_MEANINGFUL_PROGRESS_MS }.keys
+                                    }
+                                    TvNotificationsScreen(
+                                        state = notifUiState,
+                                        onBack = returnFromSubScreen,
+                                        onMarkAsRead = notificationViewModel::markAsRead,
+                                        onMarkAllRead = notificationViewModel::markAllRead,
+                                        onDelete = notificationViewModel::deleteNotification,
+                                        onClearAll = notificationViewModel::clearAll,
+                                        onOpenTarget = { targetId ->
+                                            if (targetId in availableIds) {
+                                                syncRoute(navState.openDetail(targetId))
+                                            } else {
+                                                scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.notif_content_unavailable)) }
+                                            }
+                                        },
+                                        onUpdatePreferences = notificationViewModel::updatePreferences,
+                                        onSelectReadFilter = notificationViewModel::selectReadFilter,
+                                        onDismissError = notificationViewModel::clearError,
+                                        onNotificationSelected = { notif ->
+                                            notificationViewModel.markAsRead(notif.notificationId)
+                                            when (val target = NotificationPolicy.resolveNavigationTarget(notif, availableIds, resumableIds)) {
+                                                is NotificationNavigationTarget.ResumePlayback ->
+                                                    syncRoute(navState.openPlayer(target.contentId, isTrailer = false))
+                                                is NotificationNavigationTarget.OpenContentDetail ->
+                                                    syncRoute(navState.openDetail(target.contentId))
+                                                is NotificationNavigationTarget.UnavailableContent ->
+                                                    scope.launch { snackbarHostState.showSnackbar(target.message) }
+                                                NotificationNavigationTarget.StayInInbox -> Unit
+                                            }
+                                        },
+                                    )
+                                }
 
                                 TvProfileSubScreen.HELP_SUPPORT -> TvHelpSupportScreen(
                                     playbackReportCount = playbackReportCount,

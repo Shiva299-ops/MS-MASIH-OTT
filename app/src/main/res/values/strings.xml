@@ -109,6 +109,7 @@
     <string name="section_trending_now">Trending</string>
     <string name="section_top_rated">Top Rated</string>
     <string name="section_recently_added">Recently Added</string>
+    <string name="section_recently_watched">Recently Watched</string>
     <string name="section_coming_soon">Coming Soon</string>
     <string name="section_recommended_for_you">Recommended for You</string>
     <string name="section_available_picks">Available Picks</string>
@@ -126,6 +127,10 @@
     <string name="action_reminder_set">Reminder Set</string>
     <string name="action_clear_filters">Clear Filters</string>
     <string name="action_load_more">Load More Results</string>
+    <string name="cd_remove_continue_watching">Remove from Continue Watching</string>
+    <string name="history_filter_all">All</string>
+    <string name="history_filter_in_progress">In Progress</string>
+    <string name="history_filter_completed">Completed</string>
 
     <string name="cd_notifications">Open notifications</string>
     <string name="cd_notification_settings">Notification settings</string>
@@ -142,9 +147,22 @@
     <string name="notif_center_title">Notifications</string>
     <string name="notif_settings_title">Notification Settings</string>
     <string name="notif_mark_all_read">Mark All Read</string>
+    <string name="notif_mark_unread">Mark Unread</string>
     <string name="notif_clear_all">Clear All</string>
+    <string name="notif_clear_confirm_title">Clear all notifications?</string>
+    <string name="notif_clear_confirm_body">This will permanently remove all notifications saved on this device.</string>
+    <string name="notif_filter_all">All</string>
+    <string name="notif_filter_unread">Unread</string>
+    <string name="notif_filter_read">Read</string>
     <string name="notif_empty_title">You\'re All Caught Up</string>
     <string name="notif_empty_normal_message">New movies, series, episodes, reminders, and updates will appear here.</string>
+    <string name="notif_empty_unread_title">No Unread Notifications</string>
+    <string name="notif_empty_unread_message">All of your notifications have been read.</string>
+    <string name="notif_empty_read_title">No Read Notifications</string>
+    <string name="notif_empty_read_message">Notifications you open or mark as read will show up here.</string>
+    <string name="notif_empty_category_title">No Matching Notifications</string>
+    <string name="notif_empty_category_message">No notifications match the selected category filter.</string>
+    <string name="notif_content_unavailable">This title is currently unavailable in your catalog.</string>
     <string name="notif_permission_title">Device Notifications Are Off</string>
     <string name="notif_permission_body">Enable notifications to receive Coming Soon and playback reminders on this device. In-app alerts still appear here.</string>
     <string name="notif_enable_action">Enable</string>

@@ -10,11 +10,15 @@ import com.example.data.repository.UserDataRepository
 import com.example.domain.model.AppNotification
 import com.example.domain.model.CatalogItem
 import com.example.domain.model.NotificationPolicy
+import com.example.domain.model.NotificationReadFilter
+import com.example.domain.model.NotificationType
 import com.example.domain.model.ProfileNotificationPreferences
+import com.example.domain.model.PushRegistrationState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -23,10 +27,17 @@ import kotlinx.coroutines.launch
 data class NotificationCenterUiState(
     val activeProfileId: String = UserDataRepository.DEFAULT_PROFILE_ID,
     val activeProfileName: String = "Main Viewer",
+    val isLoading: Boolean = true,
+    val errorMessage: String? = null,
     val isOffline: Boolean = false,
     val isRemotePushConfigured: Boolean = false,
+    val pushRegistrationState: PushRegistrationState = PushRegistrationState.NOT_CONFIGURED,
+    val selectedReadFilter: NotificationReadFilter = NotificationReadFilter.ALL,
+    val selectedCategory: NotificationType? = null,
     val notifications: List<AppNotification> = emptyList(),
+    val filteredNotifications: List<AppNotification> = emptyList(),
     val unreadCount: Int = 0,
+    val readCount: Int = 0,
     val savedReminders: List<ComingSoonReminderEntity> = emptyList(),
     val preferences: ProfileNotificationPreferences = ProfileNotificationPreferences(
         profileId = UserDataRepository.DEFAULT_PROFILE_ID,
@@ -41,92 +52,175 @@ class NotificationViewModel(
     connectivityMonitor: ConnectivityMonitor,
 ) : ViewModel() {
 
-    private val _currentProfileId = MutableStateFlow(UserDataRepository.DEFAULT_PROFILE_ID)
+    private val _selectedReadFilter = MutableStateFlow(NotificationReadFilter.ALL)
+    private val _selectedCategory = MutableStateFlow<NotificationType?>(null)
+    private val _errorMessage = MutableStateFlow<String?>(null)
 
-    private val rawNotifications = userDataRepository.activeProfile.flatMapLatest { profile ->
-        _currentProfileId.value = profile.profileId
-        notificationRepository.observeNotifications(profile.profileId)
-    }
+    private val rawNotifications = userDataRepository.activeProfile
+        .flatMapLatest { profile ->
+            notificationRepository.observeNotifications(profile.profileId)
+                .catch { throwable ->
+                    _errorMessage.value = throwable.message ?: "Unable to load notifications."
+                    emit(emptyList())
+                }
+        }
 
-    private val rawPreferences = userDataRepository.activeProfile.flatMapLatest { profile ->
-        notificationRepository.observePreferences(profile.profileId)
-    }
+    private val rawUnreadCount = userDataRepository.activeProfile
+        .flatMapLatest { profile ->
+            notificationRepository.observeUnreadCount(profile.profileId)
+                .catch { emit(0) }
+        }
 
-    private val rawReminders = userDataRepository.activeProfile.flatMapLatest { profile ->
-        discoveryRepository.observeReminders(profile.profileId)
-    }
+    private val rawPreferences = userDataRepository.activeProfile
+        .flatMapLatest { profile ->
+            notificationRepository.observePreferences(profile.profileId)
+                .catch { emit(ProfileNotificationPreferences(profileId = profile.profileId)) }
+        }
+
+    private val rawReminders = userDataRepository.activeProfile
+        .flatMapLatest { profile ->
+            discoveryRepository.observeReminders(profile.profileId)
+                .catch { emit(emptyList()) }
+        }
 
     private val baseFlow = combine(
         userDataRepository.activeProfile,
         connectivityMonitor.snapshot,
-    ) { profile, network ->
-        Triple(profile.profileId, profile.name, network.isOffline)
+        _selectedReadFilter,
+        _selectedCategory,
+        _errorMessage,
+    ) { profile, network, readFilter, category, errorMessage ->
+        NotificationMeta(
+            profileId = profile.profileId,
+            profileName = profile.name,
+            isOffline = network.isOffline,
+            readFilter = readFilter,
+            category = category,
+            errorMessage = errorMessage,
+        )
     }
 
     val uiState: StateFlow<NotificationCenterUiState> = combine(
         baseFlow,
         rawNotifications,
+        rawUnreadCount,
         rawPreferences,
         rawReminders,
-    ) { (profileId, profileName, isOffline), allNotifications, prefs, reminders ->
-        NotificationCenterUiState(
-            activeProfileId = profileId,
-            activeProfileName = profileName,
-            isOffline = isOffline,
-            isRemotePushConfigured = notificationRepository.isRemotePushConfigured,
+    ) { meta, allNotifications, daoUnreadCount, prefs, reminders ->
+        val filtered = NotificationPolicy.filterNotifications(
             notifications = allNotifications,
-            unreadCount = NotificationPolicy.unreadCount(allNotifications),
+            readFilter = meta.readFilter,
+            categoryFilter = meta.category,
+        )
+        val computedUnread = daoUnreadCount.coerceAtLeast(0)
+        val readCount = (allNotifications.size - NotificationPolicy.unreadCount(allNotifications)).coerceAtLeast(0)
+        val pushState = when {
+            !notificationRepository.isRemotePushConfigured -> PushRegistrationState.NOT_CONFIGURED
+            prefs.masterEnabled || prefs.accountNotificationsEnabled -> PushRegistrationState.READY_FOR_TOKEN_SYNC
+            else -> PushRegistrationState.DISABLED_BY_USER
+        }
+        NotificationCenterUiState(
+            activeProfileId = meta.profileId,
+            activeProfileName = meta.profileName,
+            isLoading = false,
+            errorMessage = meta.errorMessage,
+            isOffline = meta.isOffline,
+            isRemotePushConfigured = notificationRepository.isRemotePushConfigured,
+            pushRegistrationState = pushState,
+            selectedReadFilter = meta.readFilter,
+            selectedCategory = meta.category,
+            notifications = allNotifications,
+            filteredNotifications = filtered,
+            unreadCount = computedUnread,
+            readCount = readCount,
             savedReminders = reminders,
             preferences = prefs,
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = NotificationCenterUiState(),
+        initialValue = NotificationCenterUiState(isLoading = true),
     )
+
+    fun selectReadFilter(filter: NotificationReadFilter) {
+        _selectedReadFilter.value = filter
+    }
+
+    fun selectCategory(category: NotificationType?) {
+        _selectedCategory.value = if (_selectedCategory.value == category) null else category
+    }
+
+    fun clearError() {
+        _errorMessage.value = null
+    }
 
     fun markAsRead(notificationId: String) {
         viewModelScope.launch {
-            notificationRepository.markAsRead(notificationId)
+            runCatching { notificationRepository.markAsRead(notificationId) }
+                .onFailure { _errorMessage.value = "Unable to update notification status." }
+        }
+    }
+
+    fun markAsUnread(notificationId: String) {
+        viewModelScope.launch {
+            runCatching { notificationRepository.markAsUnread(notificationId) }
+                .onFailure { _errorMessage.value = "Unable to update notification status." }
         }
     }
 
     fun markAllRead() {
         val current = uiState.value
         viewModelScope.launch {
-            notificationRepository.markAllRead(current.activeProfileId)
+            runCatching { notificationRepository.markAllRead(current.activeProfileId) }
+                .onFailure { _errorMessage.value = "Unable to mark all notifications as read." }
         }
     }
 
     fun deleteNotification(notificationId: String) {
         viewModelScope.launch {
-            notificationRepository.deleteNotification(notificationId)
+            runCatching { notificationRepository.deleteNotification(notificationId) }
+                .onFailure { _errorMessage.value = "Unable to delete notification." }
         }
     }
 
     fun clearAll() {
         val current = uiState.value
         viewModelScope.launch {
-            notificationRepository.clearAll(current.activeProfileId)
+            runCatching { notificationRepository.clearAll(current.activeProfileId) }
+                .onFailure { _errorMessage.value = "Unable to clear notifications." }
         }
     }
 
     fun updatePreferences(transform: (ProfileNotificationPreferences) -> ProfileNotificationPreferences) {
         val current = uiState.value.preferences
         viewModelScope.launch {
-            notificationRepository.updatePreferences(transform(current))
+            runCatching { notificationRepository.updatePreferences(transform(current)) }
+                .onFailure { _errorMessage.value = "Unable to save notification settings." }
         }
     }
 
     fun cancelComingSoonReminder(reminder: ComingSoonReminderEntity) {
         val profileId = uiState.value.activeProfileId
         viewModelScope.launch {
-            val dummyItem = CatalogItem(
-                contentId = reminder.contentId,
-                title = reminder.title,
-                expectedReleaseDateMillis = reminder.expectedReleaseDateMillis,
-            )
-            discoveryRepository.toggleComingSoonReminder(profileId, dummyItem)
+            runCatching {
+                val dummyItem = CatalogItem(
+                    contentId = reminder.contentId,
+                    title = reminder.title,
+                    expectedReleaseDateMillis = reminder.expectedReleaseDateMillis,
+                )
+                discoveryRepository.toggleComingSoonReminder(profileId, dummyItem)
+            }.onFailure {
+                _errorMessage.value = "Unable to cancel reminder."
+            }
         }
     }
+
+    private data class NotificationMeta(
+        val profileId: String,
+        val profileName: String,
+        val isOffline: Boolean,
+        val readFilter: NotificationReadFilter,
+        val category: NotificationType?,
+        val errorMessage: String?,
+    )
 }

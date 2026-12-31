@@ -60,6 +60,7 @@ import com.example.ui.theme.MetallicSilver
 import com.example.ui.theme.MidnightNavy
 import com.example.ui.theme.NavyDivider
 import com.example.ui.theme.SoftSilver
+import com.example.ui.screens.HistoryFilter
 import com.example.ui.tv.tvFocusHighlight
 
 /**
@@ -72,11 +73,26 @@ fun TvWatchHistoryScreen(
     onBack: () -> Unit,
     onOpenItem: (String) -> Unit,
     onResumeItem: (String) -> Unit,
+    onWatchAgain: (String) -> Unit = onResumeItem,
     onRemoveItem: (String) -> Unit,
     onClearAll: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var confirmClearAll by remember { mutableStateOf(false) }
+    var selectedFilter by remember { mutableStateOf(HistoryFilter.ALL) }
+    val inProgressCount = remember(entries) {
+        entries.count { !it.completed && PlayerPlaybackLogic.shouldOfferResume(it) }
+    }
+    val completedCount = remember(entries) {
+        entries.count { it.completed }
+    }
+    val filteredEntries = remember(entries, selectedFilter) {
+        when (selectedFilter) {
+            HistoryFilter.ALL -> entries
+            HistoryFilter.IN_PROGRESS -> entries.filter { !it.completed && PlayerPlaybackLogic.shouldOfferResume(it) }
+            HistoryFilter.COMPLETED -> entries.filter { it.completed }
+        }
+    }
 
     LazyColumn(
         modifier = modifier
@@ -114,8 +130,24 @@ fun TvWatchHistoryScreen(
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HistoryFilter.entries.forEach { filter ->
+                            val count = when (filter) {
+                                HistoryFilter.ALL -> entries.size
+                                HistoryFilter.IN_PROGRESS -> inProgressCount
+                                HistoryFilter.COMPLETED -> completedCount
+                            }
+                            TvFilterPill(
+                                label = "${filter.label} ($count)",
+                                selected = selectedFilter == filter,
+                                onClick = { selectedFilter = filter },
+                                testTag = "tv_history_filter_${filter.name.lowercase()}",
+                            )
+                        }
+                    }
                     TvActionChip(
                         label = "Clear All",
                         icon = Icons.Rounded.DeleteSweep,
@@ -160,12 +192,46 @@ fun TvWatchHistoryScreen(
                     }
                 }
             }
+        } else if (filteredEntries.isEmpty()) {
+            item {
+                Surface(
+                    color = GraphiteNavy,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, NavyDivider),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tv_watch_history_filtered_empty"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "No ${selectedFilter.label} Titles",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MetallicSilver,
+                        )
+                        Text(
+                            text = when (selectedFilter) {
+                                HistoryFilter.IN_PROGRESS -> "Unfinished movies and episodes with resume positions appear here."
+                                HistoryFilter.COMPLETED -> "Titles you finish watching will appear here so you can replay them anytime."
+                                HistoryFilter.ALL -> "No watch history entries found."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SoftSilver,
+                        )
+                    }
+                }
+            }
         } else {
-            items(entries, key = { "${it.profileId}_${it.contentId}" }) { entry ->
+            items(filteredEntries, key = { "${it.profileId}_${it.contentId}" }) { entry ->
                 TvWatchHistoryRow(
                     entry = entry,
                     onOpen = { onOpenItem(entry.contentId) },
-                    onResume = { onResumeItem(entry.contentId) },
+                    onResume = {
+                        if (entry.completed) onWatchAgain(entry.contentId) else onResumeItem(entry.contentId)
+                    },
                     onRemove = { onRemoveItem(entry.contentId) },
                 )
             }

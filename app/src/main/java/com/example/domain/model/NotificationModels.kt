@@ -1,19 +1,24 @@
 package com.example.domain.model
 
+import androidx.compose.runtime.Immutable
+
 /**
- * Notification categories supported by the Smart Notifications & Alert System.
+ * Notification categories supported by the MS Masih Play Notification Center.
  */
 enum class NotificationType(
     val raw: String,
     val label: String,
+    val description: String,
 ) {
-    NEW_MOVIE("NEW_MOVIE", "New Movie"),
-    NEW_SERIES("NEW_SERIES", "New Series"),
-    NEW_EPISODE("NEW_EPISODE", "New Episode"),
-    COMING_SOON("COMING_SOON", "Coming Soon"),
-    WATCHLIST_UPDATE("WATCHLIST_UPDATE", "My List"),
-    CONTINUE_WATCHING("CONTINUE_WATCHING", "Continue Watching"),
-    ANNOUNCEMENT("ANNOUNCEMENT", "Announcement");
+    NEW_MOVIE("NEW_MOVIE", "New Movie", "New movie releases available to stream"),
+    NEW_SERIES("NEW_SERIES", "New Series", "New series premieres in the catalog"),
+    NEW_EPISODE("NEW_EPISODE", "New Episode", "New episodes for your followed series"),
+    CONTINUE_WATCHING("CONTINUE_WATCHING", "Continue Watching", "Reminders to finish paused titles"),
+    ANNOUNCEMENT("ANNOUNCEMENT", "Announcement", "Official platform announcements"),
+    CONTENT_UPDATE("CONTENT_UPDATE", "Content Update", "Updates to titles, audio, subtitles, or quality"),
+    ACCOUNT_IMPORTANT("ACCOUNT_IMPORTANT", "Account Alert", "Important account and security notices"),
+    COMING_SOON("COMING_SOON", "Coming Soon", "Reminders for upcoming releases"),
+    WATCHLIST_UPDATE("WATCHLIST_UPDATE", "My List", "Availability updates for saved watchlist items");
 
     companion object {
         fun fromRaw(raw: String): NotificationType =
@@ -21,6 +26,38 @@ enum class NotificationType(
     }
 }
 
+enum class NotificationReadFilter(val label: String) {
+    ALL("All"),
+    UNREAD("Unread"),
+    READ("Read"),
+}
+
+sealed interface NotificationNavigationTarget {
+    data class ResumePlayback(val contentId: String) : NotificationNavigationTarget
+    data class OpenContentDetail(val contentId: String) : NotificationNavigationTarget
+    data class UnavailableContent(val message: String) : NotificationNavigationTarget
+    data object StayInInbox : NotificationNavigationTarget
+}
+
+enum class PushRegistrationState {
+    NOT_CONFIGURED,
+    DISABLED_BY_USER,
+    READY_FOR_TOKEN_SYNC,
+}
+
+@Immutable
+data class PushNotificationPayload(
+    val title: String,
+    val body: String,
+    val typeRaw: String,
+    val targetContentId: String? = null,
+    val targetSeriesId: String? = null,
+    val posterUrl: String = "",
+    val isKidsEligible: Boolean = false,
+    val dedupeKey: String? = null,
+)
+
+@Immutable
 data class AppNotification(
     val notificationId: String,
     val profileId: String,
@@ -37,6 +74,7 @@ data class AppNotification(
     val createdAtMillis: Long = System.currentTimeMillis(),
 )
 
+@Immutable
 data class ProfileNotificationPreferences(
     val profileId: String,
     val masterEnabled: Boolean = true,
@@ -47,10 +85,15 @@ data class ProfileNotificationPreferences(
     val myListUpdatesEnabled: Boolean = true,
     val continueWatchingEnabled: Boolean = true,
     val announcementsEnabled: Boolean = true,
+    val contentUpdatesEnabled: Boolean = true,
+    val accountNotificationsEnabled: Boolean = true,
     val updatedAtMillis: Long = 0L,
 ) {
     fun isTypeEnabled(type: NotificationType): Boolean {
-        if (!masterEnabled) return false
+        if (!masterEnabled) {
+            // Important account alerts bypass master toggle only if explicitly kept enabled
+            return type == NotificationType.ACCOUNT_IMPORTANT && accountNotificationsEnabled
+        }
         return when (type) {
             NotificationType.NEW_MOVIE -> newMoviesEnabled
             NotificationType.NEW_SERIES -> newSeriesEnabled
@@ -59,12 +102,15 @@ data class ProfileNotificationPreferences(
             NotificationType.WATCHLIST_UPDATE -> myListUpdatesEnabled
             NotificationType.CONTINUE_WATCHING -> continueWatchingEnabled
             NotificationType.ANNOUNCEMENT -> announcementsEnabled
+            NotificationType.CONTENT_UPDATE -> contentUpdatesEnabled
+            NotificationType.ACCOUNT_IMPORTANT -> accountNotificationsEnabled
         }
     }
 }
 
 /**
- * Pure policy for notification scheduling, deduplication, and Continue Watching eligibility.
+ * Pure policy for notification filtering, deduplication, badge formatting,
+ * Continue Watching eligibility, and safe tap-target navigation.
  */
 object NotificationPolicy {
     const val CONTINUE_WATCHING_DELAY_MS: Long = 24L * 60L * 60L * 1000L // 24 hours
@@ -72,6 +118,69 @@ object NotificationPolicy {
 
     fun unreadCount(notifications: List<AppNotification>): Int =
         notifications.count { !it.isRead }
+
+    fun formatBadgeCount(unreadCount: Int): String = when {
+        unreadCount <= 0 -> ""
+        unreadCount > 99 -> "99+"
+        else -> unreadCount.toString()
+    }
+
+    fun filterNotifications(
+        notifications: List<AppNotification>,
+        readFilter: NotificationReadFilter,
+        categoryFilter: NotificationType? = null,
+    ): List<AppNotification> = notifications.filter { item ->
+        val matchesRead = when (readFilter) {
+            NotificationReadFilter.ALL -> true
+            NotificationReadFilter.UNREAD -> !item.isRead
+            NotificationReadFilter.READ -> item.isRead
+        }
+        val matchesCategory = categoryFilter == null || item.type == categoryFilter
+        matchesRead && matchesCategory
+    }
+
+    /**
+     * Resolves a safe navigation action for a tapped notification so missing or removed
+     * titles never lead to broken detail/player screens.
+     */
+    fun resolveNavigationTarget(
+        notification: AppNotification,
+        availableContentIds: Set<String>,
+        resumableContentIds: Set<String> = emptySet(),
+    ): NotificationNavigationTarget {
+        val primaryId = notification.targetContentId?.takeIf { it.isNotBlank() }
+        val seriesId = notification.targetSeriesId?.takeIf { it.isNotBlank() }
+
+        if (primaryId == null && seriesId == null) {
+            return NotificationNavigationTarget.StayInInbox
+        }
+
+        if (notification.type == NotificationType.CONTINUE_WATCHING && primaryId != null) {
+            return when {
+                primaryId in availableContentIds && primaryId in resumableContentIds ->
+                    NotificationNavigationTarget.ResumePlayback(primaryId)
+                primaryId in availableContentIds ->
+                    NotificationNavigationTarget.OpenContentDetail(primaryId)
+                seriesId != null && seriesId in availableContentIds ->
+                    NotificationNavigationTarget.OpenContentDetail(seriesId)
+                else ->
+                    NotificationNavigationTarget.UnavailableContent(
+                        "This title is currently unavailable in your catalog.",
+                    )
+            }
+        }
+
+        if (primaryId != null && primaryId in availableContentIds) {
+            return NotificationNavigationTarget.OpenContentDetail(primaryId)
+        }
+        if (seriesId != null && seriesId in availableContentIds) {
+            return NotificationNavigationTarget.OpenContentDetail(seriesId)
+        }
+
+        return NotificationNavigationTarget.UnavailableContent(
+            "This title is currently unavailable in your catalog.",
+        )
+    }
 
     fun shouldScheduleContinueWatching(
         positionMs: Long,
@@ -97,4 +206,13 @@ object NotificationPolicy {
 
     fun watchlistUpdateDedupeKey(contentId: String, updateTag: String): String =
         "watchlist:$contentId:$updateTag"
+
+    fun contentUpdateDedupeKey(contentId: String, updateTag: String): String =
+        "content_update:$contentId:$updateTag"
+
+    fun announcementDedupeKey(announcementId: String): String =
+        "announcement:$announcementId"
+
+    fun accountAlertDedupeKey(alertId: String): String =
+        "account:$alertId"
 }
