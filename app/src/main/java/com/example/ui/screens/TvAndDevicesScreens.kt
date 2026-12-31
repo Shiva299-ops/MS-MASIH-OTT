@@ -57,6 +57,7 @@ import com.example.domain.model.DevicePlatform
 import com.example.domain.model.DeviceSession
 import com.example.domain.model.TvActivationState
 import com.example.domain.model.TvMultiDevicePolicy
+import com.example.domain.model.TvPairingInputState
 import com.example.ui.components.ElectricPrimaryButton
 import com.example.ui.components.NavySecondaryButton
 import com.example.ui.theme.CardNavy
@@ -78,6 +79,12 @@ fun TvActivationPreviewScreen(
     activationState: TvActivationState,
     onOpenSetupStatus: () -> Unit,
     onBack: () -> Unit,
+    isBackendConfigured: Boolean = false,
+    isSignedIn: Boolean = false,
+    pairingInputState: TvPairingInputState = TvPairingInputState.Idle,
+    onLookupCode: (String) -> Unit = {},
+    onApproveCode: (String, String) -> Unit = { _, _ -> },
+    onResetPairing: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val steps = remember {
@@ -162,49 +169,10 @@ fun TvActivationPreviewScreen(
                         }
                     }
 
-                    // Code display slot (strictly honest placeholder — no fake code)
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        color = DeepNavy,
-                        border = BorderStroke(1.dp, SlateDivider),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(Icons.Rounded.Tv, contentDescription = null, tint = LightBlue, modifier = Modifier.size(34.dp))
-                            Text(
-                                text = "Activation Code Unavailable",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = PureWhite,
-                            )
-                            Text(
-                                text = when (activationState) {
-                                    is TvActivationState.NotConfigured -> activationState.reason
-                                    TvActivationState.RequestingCode -> "Requesting code from secure backend…"
-                                    TvActivationState.Expired -> "Previous code expired. Connect backend to issue a new code."
-                                    is TvActivationState.Error -> activationState.message
-                                    else -> stringResource(R.string.tv_activation_preview_notice)
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = SoftBlueGray,
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(Icons.Rounded.Lock, contentDescription = null, tint = LightBlue, modifier = Modifier.size(14.dp))
-                                Text(
-                                    text = "Expiring · Single-use · Zero passwords stored on TV",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = LightBlue,
-                                )
-                            }
-                        }
-                    }
+                    // Honest activation code status card (never shows fake codes or fake QR images)
+                    TvActivationCodeStatusCard(
+                        activationState = activationState,
+                    )
 
                     Text(
                         text = stringResource(R.string.tv_activation_preview_notice),
@@ -232,6 +200,18 @@ fun TvActivationPreviewScreen(
                     }
                 }
             }
+        }
+
+        item {
+            MobilePairTvCodeCard(
+                isBackendConfigured = isBackendConfigured,
+                isSignedIn = isSignedIn,
+                pairingInputState = pairingInputState,
+                onLookupCode = onLookupCode,
+                onApproveCode = onApproveCode,
+                onResetPairing = onResetPairing,
+                modifier = Modifier.widthIn(max = 760.dp),
+            )
         }
 
         item {

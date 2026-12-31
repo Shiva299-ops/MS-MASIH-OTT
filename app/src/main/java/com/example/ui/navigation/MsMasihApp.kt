@@ -264,6 +264,7 @@ fun MsMasihApp(
     val castPlayback by appContainer.castController.playbackState.collectAsStateWithLifecycle()
     var showGlobalCastPicker by remember { mutableStateOf(false) }
     val tvActivationState by appContainer.tvActivationGateway.state.collectAsStateWithLifecycle()
+    val tvPairingInputState by appContainer.tvActivationGateway.pairingInputState.collectAsStateWithLifecycle()
     val deviceSnapshot by appContainer.deviceSessionRepository.snapshot.collectAsStateWithLifecycle()
 
     // Track OFFLINE -> ONLINE transitions to refresh catalog, re-verify files, and show "Back Online" notice
@@ -1180,6 +1181,26 @@ fun MsMasihApp(
                             activationState = tvActivationState,
                             onOpenSetupStatus = { navController.navigate(OttRoutes.SETUP_STATUS) },
                             onBack = { navController.popBackStack() },
+                            isBackendConfigured = appContainer.tvActivationGateway.isBackendConfigured,
+                            isSignedIn = authUiState.isSignedIn,
+                            pairingInputState = tvPairingInputState,
+                            onLookupCode = { code ->
+                                scope.launch {
+                                    appContainer.tvActivationGateway.lookupCode(code)
+                                        .onFailure { err ->
+                                            snackbarHostState.showSnackbar(err.message ?: "TV code verification unavailable.")
+                                        }
+                                }
+                            },
+                            onApproveCode = { code, label ->
+                                scope.launch {
+                                    appContainer.tvActivationGateway.approveCode(code, label)
+                                        .onFailure { err ->
+                                            snackbarHostState.showSnackbar(err.message ?: "TV pairing approval unavailable.")
+                                        }
+                                }
+                            },
+                            onResetPairing = { appContainer.tvActivationGateway.resetPairingInput() },
                         )
                     }
 

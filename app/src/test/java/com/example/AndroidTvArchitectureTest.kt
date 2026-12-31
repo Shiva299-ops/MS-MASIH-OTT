@@ -116,6 +116,7 @@ class AndroidTvArchitectureTest {
             TvProfileSubScreen.NOTIFICATIONS,
             TvProfileSubScreen.NOTIFICATION_SETTINGS,
             TvProfileSubScreen.ACCOUNT,
+            TvProfileSubScreen.TV_ACTIVATION,
             TvProfileSubScreen.HELP_SUPPORT,
             TvProfileSubScreen.PLAYBACK_REPORTS,
             TvProfileSubScreen.CONTACT_SUPPORT,

@@ -64,13 +64,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Tv
 import com.example.domain.model.DeviceManagementSnapshot
+import com.example.domain.model.DeviceSession
 import com.example.domain.model.DownloadStatus
 import com.example.domain.model.FaqCategory
 import com.example.domain.model.HelpSupportContent
 import com.example.domain.model.ProfileNotificationPreferences
 import com.example.domain.model.ProfilePolicy
 import com.example.domain.model.TvMultiDevicePolicy
+import com.example.ui.screens.DeviceDetailsDialog
 import com.example.ui.components.BuiltInAvatars
 import com.example.ui.components.ProfileAvatarBadge
 import com.example.ui.theme.ElevatedGraphiteNavy
@@ -1118,8 +1122,14 @@ fun TvManageDevicesScreen(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onRenameDevice: (deviceId: String, newName: String) -> Unit,
+    onRemoveDevice: (String) -> Unit = {},
+    onSignOutDevice: (String) -> Unit = {},
+    onOpenTvActivation: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    var pendingDetails by remember { mutableStateOf<DeviceSession?>(null) }
+    var pendingRemoval by remember { mutableStateOf<DeviceSession?>(null) }
+    var pendingSignOut by remember { mutableStateOf<DeviceSession?>(null) }
     var renamingDeviceId by remember { mutableStateOf<String?>(null) }
     var renameDraft by remember { mutableStateOf("") }
     val dateFormat = remember { SimpleDateFormat("MMM d, yyyy · h:mm a", Locale.getDefault()) }
@@ -1134,7 +1144,11 @@ fun TvManageDevicesScreen(
         item {
             TvSubScreenHeader(
                 title = "Manage Devices",
-                subtitle = "${snapshot.sessions.size} local device record(s)",
+                subtitle = if (TvMultiDevicePolicy.shouldShowDeviceLimit(snapshot.maxDevicesLimit)) {
+                    "${snapshot.sessions.size}/${snapshot.maxDevicesLimit} registered device(s)"
+                } else {
+                    "${snapshot.sessions.size} local device record(s)"
+                },
                 onBack = onBack,
                 testTag = "tv_manage_devices",
             )
@@ -1148,70 +1162,226 @@ fun TvManageDevicesScreen(
         }
 
         item {
-            TvActionChip(
-                label = "Refresh Device Info",
-                icon = Icons.Rounded.Refresh,
-                onClick = onRefresh,
-                testTag = "tv_devices_refresh_button",
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TvActionChip(
+                    label = "Refresh Device Info",
+                    icon = Icons.Rounded.Refresh,
+                    onClick = onRefresh,
+                    testTag = "tv_devices_refresh_button",
+                )
+                TvActionChip(
+                    label = "TV Activation",
+                    icon = Icons.Rounded.Tv,
+                    onClick = onOpenTvActivation,
+                    testTag = "tv_devices_activation_button",
+                )
+            }
         }
 
         items(snapshot.sessions, key = { it.deviceId }) { device ->
+            val canRemove = TvMultiDevicePolicy.canRemoveDevice(device, snapshot.isCloudSynced)
+            val canSignOut = TvMultiDevicePolicy.canSignOutRemotely(device, snapshot.isRemoteAuthAvailable)
             Surface(
                 color = GraphiteNavy,
                 shape = RoundedCornerShape(16.dp),
                 border = BorderStroke(1.dp, if (device.isCurrentDevice) LogoBlue else NavyDivider),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .tvFocusHighlight(shape = RoundedCornerShape(16.dp), focusedScale = 1.01f)
+                    .clickable { pendingDetails = device }
                     .testTag("tv_device_card_${device.deviceId}"),
             ) {
-                Row(
+                Column(
                     modifier = Modifier.padding(18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Devices,
-                        contentDescription = null,
-                        tint = if (device.isCurrentDevice) LogoBlueHighlight else SoftSilver,
-                        modifier = Modifier.size(30.dp),
-                    )
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = buildString {
-                                append(device.deviceName)
-                                if (device.isCurrentDevice) append(" · This Device")
-                            },
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MetallicSilver,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Devices,
+                            contentDescription = null,
+                            tint = if (device.isCurrentDevice) LogoBlueHighlight else SoftSilver,
+                            modifier = Modifier.size(30.dp),
                         )
-                        Text(
-                            text = "${device.platform.label} · ${device.deviceModel.ifBlank { "Android TV" }} · ${device.osVersion}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = SoftSilver,
-                        )
-                        Text(
-                            text = buildString {
-                                if (device.appVersion.isNotBlank()) append("App v${device.appVersion} · ")
-                                append("Local Only · Last active: ")
-                                append(dateFormat.format(Date(device.lastActiveEpochMs)))
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = SoftSilver,
-                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = buildString {
+                                    append(device.deviceName)
+                                    if (device.isCurrentDevice) append(" · This Device")
+                                },
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MetallicSilver,
+                            )
+                            Text(
+                                text = "${device.platform.label} · ${device.deviceModel.ifBlank { "Android TV" }} · ${device.osVersion}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SoftSilver,
+                            )
+                            Text(
+                                text = buildString {
+                                    if (device.appVersion.isNotBlank()) append("App v${device.appVersion} · ")
+                                    append(if (device.isLocalRecord) "Local Only" else device.status.label)
+                                    if (device.hasLastActiveTimestamp) {
+                                        append(" · Last active: ")
+                                        append(dateFormat.format(Date(device.lastActiveEpochMs)))
+                                    }
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SoftSilver,
+                            )
+                        }
                     }
-                    TvActionChip(
-                        label = "Rename",
-                        icon = Icons.Rounded.Edit,
-                        onClick = {
-                            renamingDeviceId = device.deviceId
-                            renameDraft = device.deviceName
-                        },
-                        testTag = "tv_device_rename_${device.deviceId}",
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TvActionChip(
+                            label = "Details",
+                            icon = Icons.Rounded.Info,
+                            onClick = { pendingDetails = device },
+                            testTag = "tv_device_details_${device.deviceId}",
+                        )
+                        TvActionChip(
+                            label = "Rename",
+                            icon = Icons.Rounded.Edit,
+                            onClick = {
+                                renamingDeviceId = device.deviceId
+                                renameDraft = device.deviceName
+                            },
+                            testTag = "tv_device_rename_${device.deviceId}",
+                        )
+                        if (canSignOut) {
+                            TvActionChip(
+                                label = "Sign Out",
+                                icon = Icons.Rounded.Close,
+                                onClick = { pendingSignOut = device },
+                                testTag = "tv_device_signout_${device.deviceId}",
+                            )
+                        }
+                        if (canRemove) {
+                            TvActionChip(
+                                label = "Remove",
+                                icon = Icons.Rounded.Delete,
+                                onClick = { pendingRemoval = device },
+                                testTag = "tv_device_remove_${device.deviceId}",
+                            )
+                        } else if (device.isCurrentDevice) {
+                            Spacer(modifier = Modifier.weight(1f))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.testTag("tv_device_protected_badge_${device.deviceId}"),
+                            ) {
+                                Icon(Icons.Rounded.Lock, contentDescription = "Protected current device", tint = SoftSilver, modifier = Modifier.size(16.dp))
+                                Text("Protected", style = MaterialTheme.typography.labelMedium, color = SoftSilver)
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+
+    pendingDetails?.let { device ->
+        val fresh = snapshot.sessions.firstOrNull { it.deviceId == device.deviceId } ?: device
+        DeviceDetailsDialog(
+            session = fresh,
+            canRemove = TvMultiDevicePolicy.canRemoveDevice(fresh, snapshot.isCloudSynced),
+            canSignOut = TvMultiDevicePolicy.canSignOutRemotely(fresh, snapshot.isRemoteAuthAvailable),
+            onDismiss = { pendingDetails = null },
+            onRequestRename = {
+                pendingDetails = null
+                renamingDeviceId = fresh.deviceId
+                renameDraft = fresh.deviceName
+            },
+            onRequestRemove = {
+                pendingDetails = null
+                pendingRemoval = fresh
+            },
+            onRequestSignOut = {
+                pendingDetails = null
+                pendingSignOut = fresh
+            },
+        )
+    }
+
+    pendingRemoval?.let { device ->
+        AlertDialog(
+            onDismissRequest = { pendingRemoval = null },
+            containerColor = ElevatedGraphiteNavy,
+            title = {
+                Text(
+                    if (device.isLocalRecord) "Remove Local Record?" else "Remove Device?",
+                    color = MetallicSilver,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    if (device.isLocalRecord) {
+                        "Remove the local device record for ${device.deviceName}? This only affects this installation."
+                    } else {
+                        "Are you sure you want to remove ${device.deviceName} from your account?"
+                    },
+                    color = SoftSilver,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onRemoveDevice(device.deviceId)
+                        pendingRemoval = null
+                    },
+                    modifier = Modifier.height(48.dp).testTag("tv_confirm_remove_device_button"),
+                ) {
+                    Text("Remove Device", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingRemoval = null },
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Text("Cancel", color = LogoBlueHighlight)
+                }
+            },
+        )
+    }
+
+    pendingSignOut?.let { device ->
+        AlertDialog(
+            onDismissRequest = { pendingSignOut = null },
+            containerColor = ElevatedGraphiteNavy,
+            title = { Text("Sign Out from Device?", color = MetallicSilver, fontWeight = FontWeight.Bold) },
+            text = {
+                Text("End the account session on ${device.deviceName}?", color = SoftSilver)
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSignOutDevice(device.deviceId)
+                        pendingSignOut = null
+                    },
+                    modifier = Modifier.height(48.dp).testTag("tv_confirm_signout_device_button"),
+                ) {
+                    Text("Sign Out", color = LogoOrange, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingSignOut = null },
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Text("Cancel", color = LogoBlueHighlight)
+                }
+            },
+        )
     }
 
     val targetId = renamingDeviceId

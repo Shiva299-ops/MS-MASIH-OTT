@@ -95,6 +95,8 @@ sealed interface TvActivationState {
         val issuedAtEpochMs: Long,
         val expiresAtEpochMs: Long,
         val used: Boolean = false,
+        val pollIntervalMs: Long = TvActivationCodePolicy.DEFAULT_POLL_INTERVAL_MS,
+        val qrDeepLinkUrl: String = "",
     ) : TvActivationState {
         fun isExpired(nowEpochMs: Long): Boolean = nowEpochMs >= expiresAtEpochMs
         fun isUsable(nowEpochMs: Long): Boolean = code.isNotBlank() && !used && !isExpired(nowEpochMs)
@@ -106,13 +108,20 @@ sealed interface TvActivationState {
 }
 
 /**
- * Contract for a future secure backend TV activation service (Cloud Functions / HTTPS API).
+ * Contract for a future secure backend TV activation service (Firebase Cloud Functions + Firestore).
  */
 interface TvActivationGateway {
     val state: StateFlow<TvActivationState>
+    val pairingInputState: StateFlow<TvPairingInputState>
+        get() = MutableStateFlow(TvPairingInputState.Idle)
     val isBackendConfigured: Boolean
     suspend fun requestActivationCode()
     suspend fun pollApprovalStatus()
+    suspend fun lookupCode(rawCode: String): Result<TvPairingPreview> =
+        Result.failure(IllegalStateException("TV code verification requires a connected backend."))
+    suspend fun approveCode(rawCode: String, deviceLabel: String = ""): Result<Unit> =
+        Result.failure(IllegalStateException("TV code approval requires authentication and a connected backend."))
+    fun resetPairingInput() = Unit
     fun cancel()
 }
 
@@ -122,6 +131,8 @@ interface TvActivationGateway {
 class PreviewOnlyTvActivationGateway : TvActivationGateway {
     private val _state = MutableStateFlow<TvActivationState>(TvActivationState.NotConfigured())
     override val state: StateFlow<TvActivationState> = _state.asStateFlow()
+    private val _pairingInputState = MutableStateFlow<TvPairingInputState>(TvPairingInputState.Idle)
+    override val pairingInputState: StateFlow<TvPairingInputState> = _pairingInputState.asStateFlow()
     override val isBackendConfigured: Boolean = false
 
     override suspend fun requestActivationCode() {
@@ -134,8 +145,25 @@ class PreviewOnlyTvActivationGateway : TvActivationGateway {
         _state.value = TvActivationState.NotConfigured()
     }
 
+    override suspend fun lookupCode(rawCode: String): Result<TvPairingPreview> {
+        val message = "TV code verification requires a connected Firebase backend and Cloud Functions endpoint."
+        _pairingInputState.value = TvPairingInputState.Unavailable(message)
+        return Result.failure(IllegalStateException(message))
+    }
+
+    override suspend fun approveCode(rawCode: String, deviceLabel: String): Result<Unit> {
+        val message = "TV pairing approval requires Google Sign-In and a connected verification backend."
+        _pairingInputState.value = TvPairingInputState.Unavailable(message)
+        return Result.failure(IllegalStateException(message))
+    }
+
+    override fun resetPairingInput() {
+        _pairingInputState.value = TvPairingInputState.Idle
+    }
+
     override fun cancel() {
         _state.value = TvActivationState.NotConfigured()
+        _pairingInputState.value = TvPairingInputState.Idle
     }
 }
 

@@ -263,12 +263,14 @@ fun ElectricPrimaryButton(
     icon: ImageVector = Icons.Rounded.PlayArrow,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     enableGlow: Boolean = false,
     testTag: String = "electric_primary_button",
 ) {
     val buttonShape = RoundedCornerShape(10.dp)
     Button(
         onClick = onClick,
+        enabled = enabled,
         modifier = modifier
             .height(48.dp)
             .tvFocusHighlight(shape = buttonShape, focusedScale = 1.02f)
@@ -293,7 +295,7 @@ fun ElectricPrimaryButton(
 @Composable
 fun NavySecondaryButton(
     label: String,
-    icon: ImageVector,
+    icon: ImageVector? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     testTag: String = "navy_secondary_button",
@@ -312,13 +314,15 @@ fun NavySecondaryButton(
         ),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
-        Spacer(Modifier.width(6.dp))
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.width(6.dp))
+        }
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),

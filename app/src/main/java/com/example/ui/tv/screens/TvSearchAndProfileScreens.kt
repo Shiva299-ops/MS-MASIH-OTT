@@ -425,6 +425,7 @@ fun TvProfileScreen(
     onOpenTermsConditions: () -> Unit = {},
     accountSubtitle: String = "Guest Mode · Optional Google Sign-In",
     onOpenAccount: () -> Unit = {},
+    onOpenTvActivation: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -576,6 +577,22 @@ fun TvProfileScreen(
                     testTag = "tv_profile_account_tile",
                     modifier = Modifier.weight(1f),
                 )
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                TvSimpleActionTile(
+                    title = "TV Activation",
+                    subtitle = "Pair this TV securely without entering a password",
+                    onClick = onOpenTvActivation,
+                    testTag = "tv_profile_tv_activation_tile",
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(modifier = Modifier.weight(1f))
             }
         }
     }

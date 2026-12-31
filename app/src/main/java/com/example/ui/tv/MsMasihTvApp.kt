@@ -52,6 +52,7 @@ import com.example.ui.player.PlayerPlaybackLogic
 import com.example.ui.screens.AccountActivationScreen
 import com.example.ui.screens.VideoPlayerScreen
 import com.example.ui.theme.MidnightNavy
+import com.example.ui.tv.screens.TvActivationScreen
 import com.example.ui.tv.screens.TvCatalogGridScreen
 import com.example.ui.tv.screens.TvContactSupportScreen
 import com.example.ui.tv.screens.TvContentDetailScreen
@@ -201,6 +202,7 @@ fun MsMasihTvApp(
     val profileUiState by profileViewModel.uiState.collectAsStateWithLifecycle()
     val authUiState by authViewModel.uiState.collectAsStateWithLifecycle()
     val deviceSnapshot by appContainer.deviceSessionRepository.snapshot.collectAsStateWithLifecycle()
+    val tvActivationState by appContainer.tvActivationGateway.state.collectAsStateWithLifecycle()
     val playbackReportCount by appContainer.playbackReportRepository.reportCount.collectAsStateWithLifecycle(0)
     val playbackReports by appContainer.playbackReportRepository.reports.collectAsStateWithLifecycle(emptyList())
     val supportMessages by appContainer.supportRepository.messages.collectAsStateWithLifecycle(emptyList())
@@ -641,6 +643,7 @@ fun MsMasihTvApp(
                                     user.email.ifBlank { user.displayName.ifBlank { "Signed in with Google" } }
                                 } ?: "Guest Mode · Optional Google Sign-In",
                                 onOpenAccount = { syncRoute(navState.openSubScreen(TvProfileSubScreen.ACCOUNT)) },
+                                onOpenTvActivation = { syncRoute(navState.openSubScreen(TvProfileSubScreen.TV_ACTIVATION)) },
                             )
                         }
 
@@ -759,15 +762,35 @@ fun MsMasihTvApp(
                                         }
                                         AccountActivationScreen(
                                             onOpenSetupStatus = {},
+                                            onOpenTvActivationPreview = {
+                                                syncRoute(navState.openSubScreen(TvProfileSubScreen.TV_ACTIVATION))
+                                            },
                                             authState = authUiState,
                                             onSignInWithGoogle = { authViewModel.signInWithGoogle(context) },
                                             onSignOut = { authViewModel.signOut() },
                                             showSetupAction = false,
-                                            showTvActivationPreviewAction = false,
+                                            showTvActivationPreviewAction = true,
                                             modifier = Modifier.weight(1f),
                                         )
                                     }
                                 }
+
+                                TvProfileSubScreen.TV_ACTIVATION -> TvActivationScreen(
+                                    activationState = tvActivationState,
+                                    isBackendConfigured = appContainer.tvActivationGateway.isBackendConfigured,
+                                    onCheckStatus = {
+                                        scope.launch {
+                                            appContainer.tvActivationGateway.requestActivationCode()
+                                            if (!appContainer.tvActivationGateway.isBackendConfigured) {
+                                                snackbarHostState.showSnackbar("Live TV activation codes require connecting the backend.")
+                                            }
+                                        }
+                                    },
+                                    onOpenManageDevices = {
+                                        syncRoute(navState.openSubScreen(TvProfileSubScreen.MANAGE_DEVICES))
+                                    },
+                                    onBack = returnFromSubScreen,
+                                )
 
                                 TvProfileSubScreen.HELP_SUPPORT -> TvHelpSupportScreen(
                                     playbackReportCount = playbackReportCount,
@@ -864,6 +887,31 @@ fun MsMasihTvApp(
                                                 ),
                                             )
                                         }
+                                    },
+                                    onRemoveDevice = { deviceId ->
+                                        scope.launch {
+                                            val result = appContainer.deviceSessionRepository.removeDevice(deviceId)
+                                            snackbarHostState.showSnackbar(
+                                                result.fold(
+                                                    onSuccess = { "Device record removed." },
+                                                    onFailure = { it.message ?: "Unable to remove device." },
+                                                ),
+                                            )
+                                        }
+                                    },
+                                    onSignOutDevice = { deviceId ->
+                                        scope.launch {
+                                            val result = appContainer.deviceSessionRepository.signOutDevice(deviceId)
+                                            snackbarHostState.showSnackbar(
+                                                result.fold(
+                                                    onSuccess = { "Remote device signed out." },
+                                                    onFailure = { it.message ?: "Unable to sign out device." },
+                                                ),
+                                            )
+                                        }
+                                    },
+                                    onOpenTvActivation = {
+                                        syncRoute(navState.openSubScreen(TvProfileSubScreen.TV_ACTIVATION))
                                     },
                                 )
 
