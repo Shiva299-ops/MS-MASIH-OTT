@@ -188,6 +188,15 @@
     <string name="tv_devices_remove_local_confirm_body">Remove the local device record for %1$s? This only removes local data on this installation.</string>
     <string name="tv_devices_remove_action">Remove Device</string>
     <string name="tv_devices_no_remote">No other devices are registered locally.</string>
+    <string name="tv_devices_scope_guest">Guest Mode · Local</string>
+    <string name="tv_devices_scope_signed_in_local">Signed In · Local Only</string>
+    <string name="tv_devices_scope_cloud">Account Session Registry</string>
+    <string name="tv_devices_signout_others_action">Sign Out Other Devices</string>
+    <string name="tv_devices_signout_others_confirm_title">Sign Out Other Devices?</string>
+    <string name="tv_devices_signout_others_confirm_body">End all %1$d other verified account sessions? This current device will stay signed in.</string>
+    <string name="tv_devices_signout_others_confirm_action">Sign Out Others</string>
+    <string name="tv_devices_signout_others_unavailable">Sign Out Other Devices is unavailable until a live session backend is connected and other verified devices exist.</string>
+    <string name="tv_devices_account_switch_note">Signing out or switching accounts clears cached server-verified devices while keeping your local Guest Mode library and current device record safe.</string>
     <string name="tv_activation_enter_code_title">Pair a TV with Code</string>
     <string name="tv_activation_enter_code_subtitle">Enter the 8-character code shown on your Android TV or Google TV screen</string>
     <string name="tv_activation_code_label">Activation Code</string>

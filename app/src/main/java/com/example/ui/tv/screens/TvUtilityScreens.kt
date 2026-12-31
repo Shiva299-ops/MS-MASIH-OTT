@@ -1124,12 +1124,14 @@ fun TvManageDevicesScreen(
     onRenameDevice: (deviceId: String, newName: String) -> Unit,
     onRemoveDevice: (String) -> Unit = {},
     onSignOutDevice: (String) -> Unit = {},
+    onSignOutOtherDevices: () -> Unit = {},
     onOpenTvActivation: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var pendingDetails by remember { mutableStateOf<DeviceSession?>(null) }
     var pendingRemoval by remember { mutableStateOf<DeviceSession?>(null) }
     var pendingSignOut by remember { mutableStateOf<DeviceSession?>(null) }
+    var pendingSignOutOthers by remember { mutableStateOf(false) }
     var renamingDeviceId by remember { mutableStateOf<String?>(null) }
     var renameDraft by remember { mutableStateOf("") }
     val dateFormat = remember { SimpleDateFormat("MMM d, yyyy · h:mm a", Locale.getDefault()) }
@@ -1142,13 +1144,24 @@ fun TvManageDevicesScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
+            val scopeTag = when {
+                snapshot.isCloudSynced && snapshot.accountBinding is com.example.domain.model.AccountSessionBinding.Authenticated ->
+                    "Account Session Registry"
+                snapshot.accountBinding is com.example.domain.model.AccountSessionBinding.Authenticated ->
+                    "Signed In · Local Only"
+                else ->
+                    "Guest Mode · Local"
+            }
+            val countText = if (TvMultiDevicePolicy.shouldShowDeviceLimit(snapshot.maxDevicesLimit)) {
+                "${snapshot.sessions.size}/${snapshot.maxDevicesLimit} registered device(s)"
+            } else if (snapshot.isCloudSynced) {
+                "${snapshot.sessions.size} registered device(s)"
+            } else {
+                "${snapshot.sessions.size} local device record(s)"
+            }
             TvSubScreenHeader(
                 title = "Manage Devices",
-                subtitle = if (TvMultiDevicePolicy.shouldShowDeviceLimit(snapshot.maxDevicesLimit)) {
-                    "${snapshot.sessions.size}/${snapshot.maxDevicesLimit} registered device(s)"
-                } else {
-                    "${snapshot.sessions.size} local device record(s)"
-                },
+                subtitle = "$countText · $scopeTag",
                 onBack = onBack,
                 testTag = "tv_manage_devices",
             )
@@ -1178,6 +1191,14 @@ fun TvManageDevicesScreen(
                     onClick = onOpenTvActivation,
                     testTag = "tv_devices_activation_button",
                 )
+                if (snapshot.canSignOutOtherDevices) {
+                    TvActionChip(
+                        label = "Sign Out Other Devices",
+                        icon = Icons.Rounded.Close,
+                        onClick = { pendingSignOutOthers = true },
+                        testTag = "tv_devices_signout_others_button",
+                    )
+                }
             }
         }
 
@@ -1376,6 +1397,41 @@ fun TvManageDevicesScreen(
             dismissButton = {
                 TextButton(
                     onClick = { pendingSignOut = null },
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Text("Cancel", color = LogoBlueHighlight)
+                }
+            },
+        )
+    }
+
+    if (pendingSignOutOthers) {
+        AlertDialog(
+            onDismissRequest = { pendingSignOutOthers = false },
+            containerColor = ElevatedGraphiteNavy,
+            title = {
+                Text("Sign Out Other Devices?", color = MetallicSilver, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Text(
+                    "End all ${snapshot.verifiedRemoteDeviceCount} other verified account sessions? This TV will stay signed in.",
+                    color = SoftSilver,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSignOutOtherDevices()
+                        pendingSignOutOthers = false
+                    },
+                    modifier = Modifier.height(48.dp).testTag("tv_confirm_signout_others_button"),
+                ) {
+                    Text("Sign Out Others", color = LogoOrange, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingSignOutOthers = false },
                     modifier = Modifier.height(48.dp),
                 ) {
                     Text("Cancel", color = LogoBlueHighlight)

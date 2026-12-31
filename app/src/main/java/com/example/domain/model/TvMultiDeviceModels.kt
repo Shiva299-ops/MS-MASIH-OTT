@@ -240,7 +240,23 @@ data class DeviceManagementSnapshot(
     val statusNote: String,
     val isRemoteAuthAvailable: Boolean = false,
     val currentInstallationId: String = "",
-)
+    val accountBinding: AccountSessionBinding = AccountSessionBinding.Guest,
+    val lastSyncedEpochMs: Long = 0L,
+    val limitStatus: DeviceLimitStatus = MultiDeviceSessionPolicy.evaluateDeviceLimit(
+        activeVerifiedCount = sessions.count { !it.isLocalRecord },
+        maxDevicesLimit = maxDevicesLimit,
+    ),
+) {
+    val localDeviceCount: Int get() = sessions.count { it.isLocalRecord }
+    val verifiedRemoteDeviceCount: Int get() = MultiDeviceSessionPolicy.countOtherVerifiedDevices(sessions)
+    val canSignOutOtherDevices: Boolean
+        get() = MultiDeviceSessionPolicy.canSignOutAllOtherDevices(
+            sessions = sessions,
+            isCloudSynced = isCloudSynced,
+            isRemoteAuthAvailable = isRemoteAuthAvailable,
+            isSignedIn = accountBinding is AccountSessionBinding.Authenticated,
+        )
+}
 
 /**
  * Future backend-ready contract for account-based device registration, server-side device lists,
@@ -249,19 +265,27 @@ data class DeviceManagementSnapshot(
 interface RemoteDeviceRegistryGateway {
     val isBackendConfigured: Boolean
     val isAuthenticated: Boolean
+    val revocationEvents: StateFlow<SessionRevocationEvent?>
+        get() = MutableStateFlow(null)
+
     suspend fun registerDevice(device: DeviceSession): Result<DeviceSession>
     suspend fun fetchAccountDevices(): Result<List<DeviceSession>>
     suspend fun renameRemoteDevice(deviceId: String, newName: String): Result<Unit>
     suspend fun removeRemoteDevice(deviceId: String): Result<Unit>
     suspend fun signOutRemoteDevice(deviceId: String): Result<Unit>
+    suspend fun signOutAllOtherDevices(currentDeviceId: String): Result<Int> =
+        Result.failure(IllegalStateException("Signing out other devices requires authentication and a connected backend."))
     suspend fun fetchConcurrentDeviceLimit(): Int?
+    fun clearRevocationEvent() = Unit
 }
 
 /**
  * Honest default gateway when no account backend or Firebase project is connected.
- * Never simulates server sync, remote logout, or subscription device limits.
+ * Never simulates server sync, remote logout, revocation events, or subscription device limits.
  */
 class UnconnectedRemoteDeviceRegistryGateway : RemoteDeviceRegistryGateway {
+    private val _revocationEvents = MutableStateFlow<SessionRevocationEvent?>(null)
+    override val revocationEvents: StateFlow<SessionRevocationEvent?> = _revocationEvents.asStateFlow()
     override val isBackendConfigured: Boolean = false
     override val isAuthenticated: Boolean = false
 
@@ -280,22 +304,33 @@ class UnconnectedRemoteDeviceRegistryGateway : RemoteDeviceRegistryGateway {
     override suspend fun signOutRemoteDevice(deviceId: String): Result<Unit> =
         Result.failure(IllegalStateException("Remote session sign-out requires authentication and a connected backend."))
 
+    override suspend fun signOutAllOtherDevices(currentDeviceId: String): Result<Int> =
+        Result.failure(IllegalStateException("Signing out other devices requires authentication and a connected backend."))
+
     override suspend fun fetchConcurrentDeviceLimit(): Int? = null
 }
 
 /**
  * Repository contract for multi-device session listing, renaming, local/remote removal,
- * and future remote session sign-out.
+ * account-binding cache cleanup, and future remote session sign-out.
  */
 interface DeviceSessionRepository {
     val snapshot: StateFlow<DeviceManagementSnapshot>
+    val remoteRevocationEvents: StateFlow<SessionRevocationEvent?>
+        get() = MutableStateFlow(null)
+
     suspend fun ensureCurrentDeviceRegistered() = refreshSessions()
     suspend fun refreshSessions()
+    suspend fun bindAccount(uid: String?) = Unit
+    suspend fun clearRemoteSessionCache() = Unit
     suspend fun renameDevice(deviceId: String, newName: String): Result<Unit> =
         Result.failure(IllegalStateException("Device renaming is unavailable."))
     suspend fun removeDevice(deviceId: String): Result<Unit>
     suspend fun signOutDevice(deviceId: String): Result<Unit> =
         Result.failure(IllegalStateException("Remote sign-out requires authentication and a connected backend."))
+    suspend fun signOutAllOtherDevices(): Result<Int> =
+        Result.failure(IllegalStateException("Signing out other devices requires authentication and a connected backend."))
+    fun consumeRemoteRevocationEvent() = Unit
 }
 
 /**

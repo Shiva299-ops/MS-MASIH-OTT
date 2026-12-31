@@ -3,6 +3,7 @@ package com.example.di
 import android.content.Context
 import com.example.data.auth.AuthRepository
 import com.example.data.auth.FirebaseAuthRepository
+import com.example.data.auth.SessionLifecycleCoordinator
 import com.example.data.local.AppPreferences
 import com.example.data.local.LocalCatalogSeeder
 import com.example.data.local.OttDatabase
@@ -55,7 +56,12 @@ class AppContainer(context: Context) {
     val preferences: AppPreferences by lazy { AppPreferences(appContext) }
     private val connectivityMonitorDelegate = lazy { ConnectivityMonitor(appContext, appScope) }
     val connectivityMonitor: ConnectivityMonitor by connectivityMonitorDelegate
-    private val firebaseRepository: ContentRepository by lazy { FirebaseContentRepository(appContext) }
+    private val firebaseRepository: ContentRepository by lazy {
+        FirebaseContentRepository(
+            context = appContext,
+            authUserProvider = { authRepository.currentUser.value },
+        )
+    }
     private val contentRepositoryDelegate = lazy<ContentRepository> {
         HybridContentRepository(
             firebaseRepository = firebaseRepository,
@@ -93,6 +99,18 @@ class AppContainer(context: Context) {
             scope = appScope,
         )
     }
+    private val sessionLifecycleCoordinatorDelegate = lazy {
+        SessionLifecycleCoordinator(
+            authRepository = authRepository,
+            deviceSessionRepository = deviceSessionRepository,
+            readLastBoundAccountUid = { preferences.getLastBoundAccountUid() },
+            writeLastBoundAccountUid = { uid -> preferences.setLastBoundAccountUid(uid) },
+            readLastSessionSyncEpochMs = { preferences.getLastSessionSyncEpochMs() },
+            writeLastSessionSyncEpochMs = { epochMs -> preferences.setLastSessionSyncEpochMs(epochMs) },
+            clearAccountSessionMetadata = { preferences.clearAccountSessionMetadata() },
+        )
+    }
+    val sessionLifecycleCoordinator: SessionLifecycleCoordinator by sessionLifecycleCoordinatorDelegate
     val notificationRepository: NotificationRepository by lazy {
         NotificationRepository(
             notificationDao = database.notificationDao(),
@@ -249,6 +267,7 @@ class AppContainer(context: Context) {
             return
         }
         contentRepository.startListening()
+        sessionLifecycleCoordinator.start(appScope)
     }
 
     /**
@@ -278,6 +297,9 @@ class AppContainer(context: Context) {
         }
         if (contentRepositoryDelegate.isInitialized()) {
             contentRepositoryDelegate.value.stopListening()
+        }
+        if (sessionLifecycleCoordinatorDelegate.isInitialized()) {
+            sessionLifecycleCoordinatorDelegate.value.stop()
         }
         if (authRepositoryDelegate.isInitialized()) {
             authRepositoryDelegate.value.stop()

@@ -23,7 +23,6 @@ import com.example.domain.model.DownloadPolicy
 import com.example.domain.model.OfflineLibraryGroups
 import com.example.domain.model.ProfileOperationResult
 import com.example.domain.model.UserProfile
-import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -604,13 +603,6 @@ class ProfileViewModel(
     private val _feedbackMessage = MutableStateFlow<String?>(null)
     private val fallbackAuthFlow = MutableStateFlow<AuthUserSummary?>(null)
 
-    private val isOwnerSignedIn: Boolean
-        get() = try {
-            contentRepository.configStatus.hasGoogleServicesApp && FirebaseAuth.getInstance().currentUser != null
-        } catch (_: Throwable) {
-            false
-        }
-
     private val notificationPreferences = userDataRepository.activeProfile.flatMapLatest { profile ->
         notificationRepository.observePreferences(profile.profileId)
     }
@@ -635,7 +627,7 @@ class ProfileViewModel(
         _feedbackMessage,
         resolvedAuthFlow,
     ) { (settings, active, notifPrefs), data, feedback, authUser ->
-        val signedIn = if (authUserFlow != null) authUser != null else isOwnerSignedIn
+        val signedIn = contentRepository.configStatus.hasGoogleServicesApp && authUser != null
         ProfileUiState(
             isLoading = false,
             settings = settings,

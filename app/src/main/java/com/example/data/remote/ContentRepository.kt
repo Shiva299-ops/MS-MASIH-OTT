@@ -7,12 +7,12 @@ import com.example.data.local.CatalogDao
 import com.example.data.remote.CatalogSyncPolicy.toLocalEntity
 import com.example.data.remote.FirebaseSchemaAdapter.toCatalogItemOrNull
 import com.example.domain.model.AppConfigStatus
+import com.example.domain.model.AuthUserSummary
 import com.example.domain.model.BackendState
 import com.example.domain.model.CatalogItem
 import com.example.ui.player.PlayerPlaybackLogic
 import com.google.firebase.FirebaseApp
 import com.google.firebase.Timestamp
-import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
@@ -58,6 +58,7 @@ fun handleFirestoreError(
     exception: Throwable,
     operationType: FirestoreOperationType,
     path: String?,
+    authUser: AuthUserSummary? = null,
 ): String {
     val causes = generateSequence(exception) { it.cause }
     val rootError = causes.firstOrNull { it is FirebaseFirestoreException }
@@ -65,22 +66,10 @@ fun handleFirestoreError(
         ?: exception
 
     val authInfoJson = JSONObject().apply {
-        val currentUser = try {
-            FirebaseAuth.getInstance().currentUser
-        } catch (_: Throwable) {
-            null
-        }
-        val providerInfoList = currentUser?.providerData?.map { provider ->
-            JSONObject().apply {
-                put("providerId", provider.providerId)
-                put("email", provider.email)
-            }
-        } ?: emptyList()
-        put("userId", currentUser?.uid)
-        put("email", currentUser?.email)
-        put("emailVerified", currentUser?.isEmailVerified)
-        put("tenantId", currentUser?.tenantId)
-        put("providerInfo", JSONArray(providerInfoList))
+        put("userId", authUser?.uid)
+        put("email", authUser?.email?.takeIf { it.isNotBlank() })
+        put("displayName", authUser?.displayName?.takeIf { it.isNotBlank() })
+        put("providerInfo", JSONArray())
     }
 
     val jsonString = JSONObject().apply {
@@ -110,6 +99,7 @@ class FirebaseContentRepository(
     private val setLastSyncMillis: suspend (Long) -> Unit = {},
     private val syncTtlMillis: Long = CatalogSyncPolicy.DEFAULT_SYNC_TTL_MILLIS,
     private val pageLimit: Long = CatalogSyncPolicy.DEFAULT_SYNC_PAGE_LIMIT,
+    private val authUserProvider: () -> AuthUserSummary? = { null },
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) : ContentRepository {
 
@@ -234,7 +224,7 @@ class FirebaseContentRepository(
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                handleFirestoreError(e, FirestoreOperationType.WRITE, collectionName)
+                                handleFirestoreError(e, FirestoreOperationType.WRITE, collectionName, authUserProvider())
                                 _backendState.value = BackendState.Error(
                                     message = e.localizedMessage ?: "Unable to cache catalog updates locally.",
                                 )
@@ -242,7 +232,7 @@ class FirebaseContentRepository(
                         }
                     }
                     .addOnFailureListener { error ->
-                        handleFirestoreError(error, FirestoreOperationType.LIST, collectionName)
+                        handleFirestoreError(error, FirestoreOperationType.LIST, collectionName, authUserProvider())
                         _backendState.value = BackendState.Error(
                             message = error.localizedMessage ?: "Unable to read published content from Firestore.",
                         )
@@ -250,7 +240,7 @@ class FirebaseContentRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                handleFirestoreError(e, FirestoreOperationType.LIST, collectionName)
+                handleFirestoreError(e, FirestoreOperationType.LIST, collectionName, authUserProvider())
                 _backendState.value = BackendState.Error(
                     message = e.localizedMessage ?: "Firestore initialization failed.",
                 )

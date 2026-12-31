@@ -2,13 +2,16 @@ package com.example.data.repository
 
 import com.example.data.local.RegisteredDeviceDao
 import com.example.data.local.RegisteredDeviceEntity
+import com.example.domain.model.AccountSessionBinding
 import com.example.domain.model.DeviceManagementSnapshot
 import com.example.domain.model.DevicePlatform
 import com.example.domain.model.DeviceRegistrationSource
 import com.example.domain.model.DeviceSession
 import com.example.domain.model.DeviceSessionRepository
 import com.example.domain.model.LocalGuestDeviceSessionRepository
+import com.example.domain.model.MultiDeviceSessionPolicy
 import com.example.domain.model.RemoteDeviceRegistryGateway
+import com.example.domain.model.SessionRevocationEvent
 import com.example.domain.model.TvMultiDevicePolicy
 import com.example.domain.model.UnconnectedRemoteDeviceRegistryGateway
 import kotlinx.coroutines.CoroutineScope
@@ -23,9 +26,11 @@ import kotlinx.coroutines.launch
  * Room-backed local device registration repository prepared for future account backend sync.
  *
  * - Generates and reuses a privacy-safe non-hardware installation identifier.
- * - Stores local device metadata in Room (`registered_devices`).
+ * - Stores local device metadata in Room (`registered_devices`, schema v16 unchanged).
  * - Clearly distinguishes local installation records from server-verified account devices.
  * - Protects the current device session from accidental removal.
+ * - Supports safe account-binding transitions and sign-out remote cache cleanup without
+ *   touching Guest Mode local data.
  * - Never invents secondary devices, online presence, timestamps, or subscription limits.
  */
 class LocalDeviceSessionRepository(
@@ -41,6 +46,12 @@ class LocalDeviceSessionRepository(
 ) : DeviceSessionRepository {
 
     private var cachedInstallationId: String = ""
+    private var accountBinding: AccountSessionBinding = AccountSessionBinding.Guest
+    private var lastSyncedEpochMs: Long = 0L
+    private var maxDevicesLimit: Int? = null
+
+    override val remoteRevocationEvents: StateFlow<SessionRevocationEvent?> =
+        remoteGateway.revocationEvents
 
     private val _snapshot = MutableStateFlow(
         DeviceManagementSnapshot(
@@ -50,6 +61,8 @@ class LocalDeviceSessionRepository(
             statusNote = LOCAL_ONLY_STATUS_NOTE,
             isRemoteAuthAvailable = remoteGateway.isBackendConfigured && remoteGateway.isAuthenticated,
             currentInstallationId = "",
+            accountBinding = AccountSessionBinding.Guest,
+            lastSyncedEpochMs = 0L,
         ),
     )
     override val snapshot: StateFlow<DeviceManagementSnapshot> = _snapshot.asStateFlow()
@@ -85,17 +98,27 @@ class LocalDeviceSessionRepository(
             domainSessions.firstOrNull { it.isCurrentDevice }?.deviceId.orEmpty()
         }
         val isCloudSynced = remoteGateway.isBackendConfigured
+        val activeVerifiedCount = domainSessions.count { !it.isLocalRecord }
         _snapshot.value = DeviceManagementSnapshot(
             sessions = domainSessions,
             isCloudSynced = isCloudSynced,
-            maxDevicesLimit = _snapshot.value.maxDevicesLimit,
-            statusNote = if (isCloudSynced) {
-                CLOUD_CONNECTED_STATUS_NOTE
-            } else {
-                LOCAL_ONLY_STATUS_NOTE
+            maxDevicesLimit = maxDevicesLimit,
+            statusNote = when {
+                isCloudSynced && accountBinding is AccountSessionBinding.Authenticated ->
+                    CLOUD_CONNECTED_STATUS_NOTE
+                accountBinding is AccountSessionBinding.Authenticated ->
+                    SIGNED_IN_LOCAL_STATUS_NOTE
+                else ->
+                    LOCAL_ONLY_STATUS_NOTE
             },
             isRemoteAuthAvailable = isCloudSynced && remoteGateway.isAuthenticated,
             currentInstallationId = currentId,
+            accountBinding = accountBinding,
+            lastSyncedEpochMs = lastSyncedEpochMs,
+            limitStatus = MultiDeviceSessionPolicy.evaluateDeviceLimit(
+                activeVerifiedCount = activeVerifiedCount,
+                maxDevicesLimit = maxDevicesLimit,
+            ),
         )
     }
 
@@ -133,30 +156,71 @@ class LocalDeviceSessionRepository(
         publishEntities(dao.getAll())
     }
 
+    override suspend fun bindAccount(uid: String?) {
+        val cleaned = uid?.trim()?.takeIf { it.isNotEmpty() }
+        accountBinding = if (cleaned == null) {
+            AccountSessionBinding.Guest
+        } else {
+            AccountSessionBinding.Authenticated(uid = cleaned, boundAtEpochMs = clock())
+        }
+        publishEntities(dao.getAll())
+    }
+
+    override suspend fun clearRemoteSessionCache() {
+        dao.deleteNonCurrentBySource(DeviceRegistrationSource.SERVER_VERIFIED.id)
+        lastSyncedEpochMs = 0L
+        maxDevicesLimit = null
+        publishEntities(dao.getAll())
+    }
+
     override suspend fun refreshSessions() {
         ensureCurrentDeviceRegistered()
         if (remoteGateway.isBackendConfigured && remoteGateway.isAuthenticated) {
+            val now = clock()
             val limit = remoteGateway.fetchConcurrentDeviceLimit()
             remoteGateway.fetchAccountDevices().onSuccess { remoteList ->
-                remoteList.forEach { remote ->
+                val localCurrent = dao.getById(cachedInstallationId)?.let { entity ->
+                    DeviceSession(
+                        deviceId = entity.deviceId,
+                        deviceName = entity.deviceName,
+                        platform = DevicePlatform.fromId(entity.platformId),
+                        isCurrentDevice = entity.isCurrentDevice,
+                        lastActiveEpochMs = entity.lastActiveEpochMs,
+                        isLocalGuestOnly = entity.registrationSourceId == DeviceRegistrationSource.LOCAL_INSTALLATION.id,
+                        deviceModel = entity.deviceModel,
+                        osVersion = entity.osVersion,
+                        appVersion = entity.appVersion,
+                        registeredAtEpochMs = entity.registeredAtEpochMs,
+                        registrationSource = DeviceRegistrationSource.fromId(entity.registrationSourceId),
+                        isOnlineVerified = entity.isOnlineVerified,
+                    )
+                }
+                val merged = MultiDeviceSessionPolicy.mergeSessions(
+                    localCurrent = localCurrent,
+                    remoteSessions = remoteList,
+                    currentInstallationId = cachedInstallationId,
+                    nowEpochMs = now,
+                )
+                merged.forEach { session ->
                     dao.upsert(
                         RegisteredDeviceEntity(
-                            deviceId = remote.deviceId,
-                            deviceName = remote.deviceName,
-                            platformId = remote.platform.id,
-                            deviceModel = remote.deviceModel,
-                            osVersion = remote.osVersion,
-                            appVersion = remote.appVersion,
-                            isCurrentDevice = remote.deviceId == cachedInstallationId,
-                            registeredAtEpochMs = remote.registeredAtEpochMs,
-                            lastActiveEpochMs = remote.lastActiveEpochMs,
-                            registrationSourceId = DeviceRegistrationSource.SERVER_VERIFIED.id,
-                            isOnlineVerified = remote.isOnlineVerified,
+                            deviceId = session.deviceId,
+                            deviceName = session.deviceName,
+                            platformId = session.platform.id,
+                            deviceModel = session.deviceModel,
+                            osVersion = session.osVersion,
+                            appVersion = session.appVersion,
+                            isCurrentDevice = session.isCurrentDevice,
+                            registeredAtEpochMs = session.registeredAtEpochMs,
+                            lastActiveEpochMs = session.lastActiveEpochMs,
+                            registrationSourceId = session.registrationSource.id,
+                            isOnlineVerified = session.isOnlineVerified,
                         ),
                     )
                 }
+                lastSyncedEpochMs = now
             }
-            _snapshot.value = _snapshot.value.copy(maxDevicesLimit = limit)
+            maxDevicesLimit = limit
             publishEntities(dao.getAll())
         }
     }
@@ -229,9 +293,37 @@ class LocalDeviceSessionRepository(
         return result
     }
 
+    override suspend fun signOutAllOtherDevices(): Result<Int> {
+        if (!remoteGateway.isBackendConfigured || !remoteGateway.isAuthenticated) {
+            return Result.failure(
+                IllegalStateException("Signing out other devices requires authentication and a connected session backend."),
+            )
+        }
+        val currentSnapshot = _snapshot.value
+        val otherVerifiedCount = MultiDeviceSessionPolicy.countOtherVerifiedDevices(currentSnapshot.sessions)
+        if (otherVerifiedCount == 0) {
+            return Result.failure(
+                IllegalStateException("No other verified account devices are signed in."),
+            )
+        }
+        val currentId = cachedInstallationId.ifBlank { currentSnapshot.currentInstallationId }
+        val result = remoteGateway.signOutAllOtherDevices(currentId)
+        if (result.isSuccess) {
+            dao.deleteNonCurrentBySource(DeviceRegistrationSource.SERVER_VERIFIED.id)
+            publishEntities(dao.getAll())
+        }
+        return result
+    }
+
+    override fun consumeRemoteRevocationEvent() {
+        remoteGateway.clearRevocationEvent()
+    }
+
     companion object {
         const val LOCAL_ONLY_STATUS_NOTE =
             "Local device registration active · Records below are stored on this device only and are not server-verified account devices."
+        const val SIGNED_IN_LOCAL_STATUS_NOTE =
+            "Signed in · Account device sync and remote sign-out stay disabled until the session backend is connected."
         const val CLOUD_CONNECTED_STATUS_NOTE =
             "Connected to account session registry · Showing registered devices for your unified profile."
     }

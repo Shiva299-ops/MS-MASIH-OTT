@@ -429,4 +429,7 @@ interface RegisteredDeviceDao {
 
     @Query("DELETE FROM registered_devices WHERE deviceId = :deviceId")
     suspend fun deleteById(deviceId: String)
+
+    @Query("DELETE FROM registered_devices WHERE registrationSourceId = :sourceId AND isCurrentDevice = 0")
+    suspend fun deleteNonCurrentBySource(sourceId: String)
 }

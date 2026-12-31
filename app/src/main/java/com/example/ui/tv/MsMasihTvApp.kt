@@ -179,6 +179,7 @@ fun MsMasihTvApp(
                     onWifiOnlyChanged = { enabled ->
                         appContainer.downloadRepository.updateWifiRequirement(enabled)
                     },
+                    authUserFlow = appContainer.authRepository.currentUser,
                 )
             }
         },
@@ -202,7 +203,14 @@ fun MsMasihTvApp(
     val profileUiState by profileViewModel.uiState.collectAsStateWithLifecycle()
     val authUiState by authViewModel.uiState.collectAsStateWithLifecycle()
     val deviceSnapshot by appContainer.deviceSessionRepository.snapshot.collectAsStateWithLifecycle()
+    val revocationNotice by appContainer.sessionLifecycleCoordinator.revocationNotice.collectAsStateWithLifecycle()
     val tvActivationState by appContainer.tvActivationGateway.state.collectAsStateWithLifecycle()
+
+    LaunchedEffect(revocationNotice) {
+        val message = revocationNotice ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        appContainer.sessionLifecycleCoordinator.consumeRevocationNotice()
+    }
     val playbackReportCount by appContainer.playbackReportRepository.reportCount.collectAsStateWithLifecycle(0)
     val playbackReports by appContainer.playbackReportRepository.reports.collectAsStateWithLifecycle(emptyList())
     val supportMessages by appContainer.supportRepository.messages.collectAsStateWithLifecycle(emptyList())
@@ -906,6 +914,17 @@ fun MsMasihTvApp(
                                                 result.fold(
                                                     onSuccess = { "Remote device signed out." },
                                                     onFailure = { it.message ?: "Unable to sign out device." },
+                                                ),
+                                            )
+                                        }
+                                    },
+                                    onSignOutOtherDevices = {
+                                        scope.launch {
+                                            val result = appContainer.deviceSessionRepository.signOutAllOtherDevices()
+                                            snackbarHostState.showSnackbar(
+                                                result.fold(
+                                                    onSuccess = { count -> "Signed out $count other device(s)." },
+                                                    onFailure = { it.message ?: "Unable to sign out other devices." },
                                                 ),
                                             )
                                         }

@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Computer
@@ -52,6 +53,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.domain.model.AccountSessionBinding
 import com.example.domain.model.DeviceManagementSnapshot
 import com.example.domain.model.DevicePlatform
 import com.example.domain.model.DeviceSession
@@ -249,6 +251,7 @@ fun ManageDevicesScreen(
     onRenameDevice: (deviceId: String, newName: String) -> Unit = { _, _ -> },
     onRemoveDevice: (String) -> Unit,
     onSignOutDevice: (String) -> Unit = {},
+    onSignOutOtherDevices: () -> Unit = {},
     onOpenTvActivationPreview: () -> Unit,
     onOpenSetupStatus: () -> Unit,
     modifier: Modifier = Modifier,
@@ -257,6 +260,7 @@ fun ManageDevicesScreen(
     var pendingRename by remember { mutableStateOf<DeviceSession?>(null) }
     var pendingRemoval by remember { mutableStateOf<DeviceSession?>(null) }
     var pendingSignOut by remember { mutableStateOf<DeviceSession?>(null) }
+    var pendingSignOutOthers by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier
@@ -301,6 +305,27 @@ fun ManageDevicesScreen(
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
+                    }
+                    val scopeLabelRes = when {
+                        snapshot.isCloudSynced && snapshot.accountBinding is AccountSessionBinding.Authenticated ->
+                            R.string.tv_devices_scope_cloud
+                        snapshot.accountBinding is AccountSessionBinding.Authenticated ->
+                            R.string.tv_devices_scope_signed_in_local
+                        else ->
+                            R.string.tv_devices_scope_guest
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = ElectricBlue.copy(alpha = 0.12f),
+                        border = BorderStroke(0.75.dp, ElectricBlue.copy(alpha = 0.45f)),
+                        modifier = Modifier.testTag("manage_devices_scope_badge"),
+                    ) {
+                        Text(
+                            text = stringResource(scopeLabelRes),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = LightBlue,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
                     }
                 }
             }
@@ -392,11 +417,24 @@ fun ManageDevicesScreen(
                 ) {
                     Icon(Icons.Rounded.Lock, contentDescription = null, tint = LightBlue, modifier = Modifier.padding(top = 2.dp).size(18.dp))
                     Text(
-                        text = stringResource(R.string.tv_devices_single_profile_note),
+                        text = stringResource(R.string.tv_devices_single_profile_note) + "\n" +
+                            stringResource(R.string.tv_devices_account_switch_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = SoftBlueGray,
                     )
                 }
+            }
+        }
+
+        if (snapshot.canSignOutOtherDevices) {
+            item {
+                NavySecondaryButton(
+                    label = stringResource(R.string.tv_devices_signout_others_action),
+                    icon = Icons.AutoMirrored.Rounded.Logout,
+                    onClick = { pendingSignOutOthers = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "manage_devices_signout_others_button",
+                )
             }
         }
 
@@ -531,6 +569,52 @@ fun ManageDevicesScreen(
             },
             dismissButton = {
                 TextButton(onClick = { pendingSignOut = null }, modifier = Modifier.height(48.dp)) {
+                    Text(stringResource(R.string.action_cancel), color = LightBlue)
+                }
+            },
+        )
+    }
+
+    if (pendingSignOutOthers) {
+        AlertDialog(
+            onDismissRequest = { pendingSignOutOthers = false },
+            containerColor = DeepNavy,
+            title = {
+                Text(
+                    stringResource(R.string.tv_devices_signout_others_confirm_title),
+                    color = PureWhite,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.tv_devices_signout_others_confirm_body,
+                        snapshot.verifiedRemoteDeviceCount,
+                    ),
+                    color = SoftBlueGray,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSignOutOtherDevices()
+                        pendingSignOutOthers = false
+                    },
+                    modifier = Modifier.height(48.dp).testTag("confirm_signout_others_button"),
+                ) {
+                    Text(
+                        stringResource(R.string.tv_devices_signout_others_confirm_action),
+                        color = WarningAmber,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingSignOutOthers = false },
+                    modifier = Modifier.height(48.dp),
+                ) {
                     Text(stringResource(R.string.action_cancel), color = LightBlue)
                 }
             },

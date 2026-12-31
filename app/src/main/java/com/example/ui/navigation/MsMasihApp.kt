@@ -266,6 +266,13 @@ fun MsMasihApp(
     val tvActivationState by appContainer.tvActivationGateway.state.collectAsStateWithLifecycle()
     val tvPairingInputState by appContainer.tvActivationGateway.pairingInputState.collectAsStateWithLifecycle()
     val deviceSnapshot by appContainer.deviceSessionRepository.snapshot.collectAsStateWithLifecycle()
+    val revocationNotice by appContainer.sessionLifecycleCoordinator.revocationNotice.collectAsStateWithLifecycle()
+
+    LaunchedEffect(revocationNotice) {
+        val message = revocationNotice ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        appContainer.sessionLifecycleCoordinator.consumeRevocationNotice()
+    }
 
     // Track OFFLINE -> ONLINE transitions to refresh catalog, re-verify files, and show "Back Online" notice
     var previouslyOffline by remember { mutableStateOf(isOffline) }
@@ -1237,6 +1244,17 @@ fun MsMasihApp(
                                     appContainer.deviceSessionRepository.signOutDevice(deviceId)
                                         .onFailure { err ->
                                             snackbarHostState.showSnackbar(err.message ?: "Unable to sign out device.")
+                                        }
+                                }
+                            },
+                            onSignOutOtherDevices = {
+                                scope.launch {
+                                    appContainer.deviceSessionRepository.signOutAllOtherDevices()
+                                        .onSuccess { count ->
+                                            snackbarHostState.showSnackbar("Signed out $count other device(s).")
+                                        }
+                                        .onFailure { err ->
+                                            snackbarHostState.showSnackbar(err.message ?: "Unable to sign out other devices.")
                                         }
                                 }
                             },
