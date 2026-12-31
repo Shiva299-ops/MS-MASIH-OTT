@@ -115,7 +115,7 @@ jobs:
 
           "$APKSIGNER" verify --print-certs "$APK" > apk-signature.txt
 
-          ACTUAL_APK_SHA256=$(awk -F': ' '/certificate SHA-256 digest:/{print $2; exit}' apk-signature.txt | tr -d ':')
+          ACTUAL_APK_SHA256=$(awk -F': ' '/certificate SHA-256 digest:/{print $2; exit}' apk-signature.txt | tr -d ':' | tr '[:lower:]' '[:upper:]')
 
           EXPECTED_SHA256="281196D1B389E40BBF087F00D1230E4563A5139F7AF4A898F495392CC1EF14ED"
 
