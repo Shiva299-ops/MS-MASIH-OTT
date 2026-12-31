@@ -1,4 +1,4 @@
-name: Build MS MASIH OTT Debug APK
+name: Build MS MASIH PLAY Debug APK
 
 on:
   workflow_dispatch:
@@ -30,64 +30,111 @@ jobs:
       - name: Accept Android SDK Licenses
         run: yes | ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager --licenses || true
 
-      - name: Skip foojay plugin in CI (JDK 21 already installed)
+      - name: Skip foojay plugin in CI
         run: sed -i '/foojay-resolver-convention/d' settings.gradle.kts
 
-      - name: Create temporary debug.keystore for CI
+      - name: Restore and verify signing keystore
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.DEBUG_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.DEBUG_KEY_ALIAS }}
         run: |
-          if [ ! -f debug.keystore ]; then
-            keytool -genkey -v -keystore debug.keystore \
-              -storepass android -alias androiddebugkey -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+          set -euo pipefail
+
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then
+            echo "::error::Missing signing secrets."
+            exit 1
           fi
+
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > debug.keystore
+          chmod 600 debug.keystore
+
+          keytool -list -v -keystore debug.keystore \
+            -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" > key-info.txt
+
+          ACTUAL_SHA1=$(awk -F': ' '/SHA1:/{print $2; exit}' key-info.txt | tr -d ':')
+          ACTUAL_SHA256=$(awk -F': ' '/SHA256:/{print $2; exit}' key-info.txt | tr -d ':')
+
+          EXPECTED_SHA1="B17AFCE76B1AA21C4EE7FC1E5BA2139C7C5559F3"
+          EXPECTED_SHA256="281196D1B389E40BBF087F00D1230E4563A5139F7AF4A898F495392CC1EF14ED"
+
+          if [ "$ACTUAL_SHA1" != "$EXPECTED_SHA1" ]; then
+            echo "::error::Signing key SHA-1 mismatch."
+            exit 1
+          fi
+
+          if [ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]; then
+            echo "::error::Signing key SHA-256 mismatch."
+            exit 1
+          fi
+
+          rm -f key-info.txt
+          echo "Signing keystore verified."
 
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Restore and validate app/google-services.json
+      - name: Restore and validate Firebase configuration
         shell: bash
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           set -euo pipefail
-          if [ -z "${GOOGLE_SERVICES_JSON_BASE64}" ]; then
-            echo "::error::Missing required GitHub Actions secret: GOOGLE_SERVICES_JSON_BASE64."
+
+          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "::error::Missing Firebase configuration secret."
             exit 1
           fi
 
           TMP_GS="$(mktemp)"
-          trap 'rm -f "${TMP_GS}"' EXIT
-          if ! printf '%s' "${GOOGLE_SERVICES_JSON_BASE64}" | tr -d '[:space:]' | base64 --decode > "${TMP_GS}" 2>/dev/null; then
-            echo "::error::GOOGLE_SERVICES_JSON_BASE64 is not valid base64."
-            exit 1
-          fi
-          if [ ! -s "${TMP_GS}" ]; then
-            echo "::error::Decoded app/google-services.json is empty."
-            exit 1
-          fi
-          if ! python3 -c 'import json, sys; data = json.load(open(sys.argv[1], "r", encoding="utf-8")); assert isinstance(data, dict)' "${TMP_GS}" 2>/dev/null; then
-            echo "::error::Decoded app/google-services.json is not a valid JSON object."
-            exit 1
-          fi
+          trap 'rm -f "$TMP_GS"' EXIT
 
-          mv "${TMP_GS}" app/google-services.json
+          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 --decode > "$TMP_GS"
+
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["project_info"]["project_id"] == "ms-masih-play"; assert any(c["client_info"]["android_client_info"]["package_name"] == "com.aistudio.msmasihplay" for c in d["client"])' "$TMP_GS"
+
+          mkdir -p app
+          mv "$TMP_GS" app/google-services.json
           chmod 600 app/google-services.json
-          echo "Restored and validated app/google-services.json."
+          echo "Firebase configuration verified."
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug --no-daemon --stacktrace
 
-      - name: Verify APK exists
+      - name: Verify APK signature
+        shell: bash
         run: |
-          ls -lh app/build/outputs/apk/debug/
-          cp app/build/outputs/apk/debug/app-debug.apk MS-MASIH-OTT-debug.apk
+          set -euo pipefail
+
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
+
+          "$APKSIGNER" verify --print-certs "$APK" > apk-signature.txt
+
+          ACTUAL_APK_SHA256=$(awk -F': ' '/certificate SHA-256 digest:/{print $2; exit}' apk-signature.txt | tr -d ':')
+
+          EXPECTED_SHA256="281196D1B389E40BBF087F00D1230E4563A5139F7AF4A898F495392CC1EF14ED"
+
+          if [ "$ACTUAL_APK_SHA256" != "$EXPECTED_SHA256" ]; then
+            echo "::error::APK signing certificate mismatch."
+            exit 1
+          fi
+
+          rm -f apk-signature.txt
+          echo "APK signature verified."
+
+      - name: Prepare APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk MS-MASIH-PLAY-debug.apk
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MS-MASIH-OTT-Debug-APK
-          path: MS-MASIH-OTT-debug.apk
+          name: MS-MASIH-PLAY-Debug-APK
+          path: MS-MASIH-PLAY-debug.apk
           retention-days: 30
 
       - name: Publish Direct APK Download (Pre-release)
@@ -96,11 +143,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release delete debug-latest --yes 2>/dev/null || true
-          gh release create debug-latest MS-MASIH-OTT-debug.apk \
-            --title "MS MASIH OTT - Debug APK" \
-            --notes "Debug APK built automatically via GitHub Actions for local Android testing." \
+          gh release create debug-latest MS-MASIH-PLAY-debug.apk \
+            --title "MS MASIH PLAY - Debug APK" \
+            --notes "Verified debug APK for local Android testing." \
             --prerelease
 
-      - name: Remove temporary Firebase configuration
+      - name: Remove temporary sensitive files
         if: always()
-        run: rm -f app/google-services.json
+        run: rm -f app/google-services.json debug.keystore key-info.txt apk-signature.txt
