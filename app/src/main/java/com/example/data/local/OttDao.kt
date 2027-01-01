@@ -432,4 +432,14 @@ interface RegisteredDeviceDao {
 
     @Query("DELETE FROM registered_devices WHERE registrationSourceId = :sourceId AND isCurrentDevice = 0")
     suspend fun deleteNonCurrentBySource(sourceId: String)
+
+    @Query(
+        """
+        UPDATE registered_devices
+        SET registrationSourceId = :localSourceId,
+            isOnlineVerified = 0
+        WHERE isCurrentDevice = 1
+        """,
+    )
+    suspend fun resetCurrentDeviceToLocal(localSourceId: String)
 }

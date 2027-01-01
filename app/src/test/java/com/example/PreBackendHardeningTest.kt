@@ -170,16 +170,17 @@ class PreBackendHardeningTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun allMigrations_formContiguousChainFromVersion3To15() {
+    fun allMigrations_formContiguousChainFromVersion3To16() {
         val migrations = OttDatabase.ALL_MIGRATIONS.sortedBy { it.startVersion }
-        assertEquals(12, migrations.size)
+        assertEquals(13, migrations.size)
         var expectedStart = 3
         migrations.forEach { m ->
             assertEquals("Expected migration starting at v$expectedStart", expectedStart, m.startVersion)
             assertEquals("Expected single-step migration from v$expectedStart", expectedStart + 1, m.endVersion)
             expectedStart = m.endVersion
         }
-        assertEquals(15, expectedStart)
+        assertEquals(16, expectedStart)
+        assertTrue(migrations.contains(OttDatabase.MIGRATION_15_16))
     }
 
     @Test

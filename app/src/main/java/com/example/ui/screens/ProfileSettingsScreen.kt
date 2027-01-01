@@ -292,22 +292,6 @@ fun ProfileSettingsScreen(
             )
         }
 
-        // Smart Personalization (Single Profile · DataStore persisted)
-        item(key = "smart_personalization") {
-            MobilePersonalizationSettingsSection(
-                state = state,
-                onTogglePersonalization = onTogglePersonalization,
-                onTogglePreferredGenre = onTogglePreferredGenre,
-                onTogglePreferredLanguage = onTogglePreferredLanguage,
-                onSelectAudioLanguage = onSelectAudioLanguage,
-                onSelectSubtitleLanguage = onSelectSubtitleLanguage,
-                onSelectDefaultPlaybackSpeed = onSelectDefaultPlaybackSpeed,
-                onClearRecentSearches = onClearRecentSearches,
-                onResetTastePreferences = onResetTastePreferences,
-                onResetAllPersonalization = onResetAllPersonalization,
-            )
-        }
-
         // App Settings (DataStore persisted)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

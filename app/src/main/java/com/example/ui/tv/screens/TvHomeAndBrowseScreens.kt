@@ -173,56 +173,6 @@ fun TvHomeScreen(
                     shouldRestoreRow = lastRow == "trending" && restoreFocusTrigger > 0,
                     onItemFocused = { row, itemKey -> navigationState.rememberFocus(TvDestination.HOME, row, itemKey) },
                     onItemClick = { item, row, itemKey -> onOpenDetail(item, row, itemKey) },
-                    subtitle = uiState.discovery.recommended.basisSummary,
-                )
-            }
-        }
-
-        if (uiState.discovery.becauseYouWatched.isAvailable) {
-            item(key = "tv_row_because_you_watched") {
-                TvHorizontalShelf(
-                    title = stringResource(
-                        R.string.section_because_you_watched,
-                        uiState.discovery.becauseYouWatched.anchorTitle,
-                    ),
-                    subtitle = uiState.discovery.becauseYouWatched.basisSummary,
-                    rowKey = "because_you_watched",
-                    items = uiState.discovery.becauseYouWatched.items,
-                    restoredItemKey = navigationState.getRestoredItemKey(TvDestination.HOME, "because_you_watched"),
-                    shouldRestoreRow = lastRow == "because_you_watched" && restoreFocusTrigger > 0,
-                    onItemFocused = { row, itemKey -> navigationState.rememberFocus(TvDestination.HOME, row, itemKey) },
-                    onItemClick = { item, row, itemKey -> onOpenDetail(item, row, itemKey) },
-                    modifier = Modifier.testTag("tv_because_you_watched_section"),
-                )
-            }
-        }
-
-        if (uiState.discovery.recommended.isPersonalized && uiState.discovery.recommendedMovies.isNotEmpty()) {
-            item(key = "tv_row_recommended_movies") {
-                TvHorizontalShelf(
-                    title = stringResource(R.string.section_recommended_movies),
-                    rowKey = "recommended_movies",
-                    items = uiState.discovery.recommendedMovies,
-                    restoredItemKey = navigationState.getRestoredItemKey(TvDestination.HOME, "recommended_movies"),
-                    shouldRestoreRow = lastRow == "recommended_movies" && restoreFocusTrigger > 0,
-                    onItemFocused = { row, itemKey -> navigationState.rememberFocus(TvDestination.HOME, row, itemKey) },
-                    onItemClick = { item, row, itemKey -> onOpenDetail(item, row, itemKey) },
-                    modifier = Modifier.testTag("tv_recommended_movies_section"),
-                )
-            }
-        }
-
-        if (uiState.discovery.recommended.isPersonalized && uiState.discovery.recommendedSeries.isNotEmpty()) {
-            item(key = "tv_row_recommended_series") {
-                TvHorizontalShelf(
-                    title = stringResource(R.string.section_recommended_series),
-                    rowKey = "recommended_series",
-                    items = uiState.discovery.recommendedSeries,
-                    restoredItemKey = navigationState.getRestoredItemKey(TvDestination.HOME, "recommended_series"),
-                    shouldRestoreRow = lastRow == "recommended_series" && restoreFocusTrigger > 0,
-                    onItemFocused = { row, itemKey -> navigationState.rememberFocus(TvDestination.HOME, row, itemKey) },
-                    onItemClick = { item, row, itemKey -> onOpenDetail(item, row, itemKey) },
-                    modifier = Modifier.testTag("tv_recommended_series_section"),
                 )
             }
         }

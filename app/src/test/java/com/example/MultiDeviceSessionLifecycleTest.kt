@@ -429,7 +429,7 @@ class MultiDeviceSessionLifecycleTest {
     }
 
     @Test
-    fun `handleFirestoreError logs injected AuthUserSummary without direct FirebaseAuth lookup`() {
+    fun `handleFirestoreError redacts PII and account identifiers while recording auth state`() {
         val raw = handleFirestoreError(
             exception = IllegalStateException("Test failure"),
             operationType = FirestoreOperationType.LIST,
@@ -438,9 +438,13 @@ class MultiDeviceSessionLifecycleTest {
         )
         val parsed = JSONObject(raw)
         val authInfo = parsed.getJSONObject("authInfo")
-        assertEquals("uid_injected", authInfo.getString("userId"))
-        assertEquals("t@example.com", authInfo.getString("email"))
-        assertEquals("Test User", authInfo.getString("displayName"))
+        assertTrue(authInfo.getBoolean("isAuthenticated"))
+        assertFalse(authInfo.has("userId"))
+        assertFalse(authInfo.has("email"))
+        assertFalse(authInfo.has("displayName"))
+        assertFalse(raw.contains("uid_injected"))
+        assertFalse(raw.contains("t@example.com"))
+        assertFalse(raw.contains("Test User"))
     }
 
     @Test

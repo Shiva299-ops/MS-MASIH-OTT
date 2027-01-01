@@ -22,6 +22,16 @@ enum class ContentCategory(val id: String, val displayName: String, val shortLab
                 else -> entries.firstOrNull { it.id == normalized } ?: CHRISTIAN_MOVIES
             }
         }
+
+        /**
+         * Strict parser for remote catalog ingestion. Accepts only canonical Masih/Christian
+         * category IDs and returns null for blank or unknown values instead of defaulting.
+         */
+        fun fromRawStrictOrNull(raw: String?): ContentCategory? {
+            val normalized = raw?.trim()?.lowercase().orEmpty()
+            if (normalized.isEmpty()) return null
+            return entries.firstOrNull { it.id == normalized }
+        }
     }
 }
 

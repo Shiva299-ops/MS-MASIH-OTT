@@ -10,6 +10,7 @@ import com.example.data.local.OttDatabase
 import com.example.data.network.ConnectivityMonitor
 import com.example.data.notifications.ComingSoonReminderScheduler
 import com.example.data.notifications.MsMasihNotificationManager
+import com.example.data.remote.CatalogSyncPolicy
 import com.example.data.remote.ContentRepository
 import com.example.data.remote.FirebaseContentRepository
 import com.example.data.remote.HybridContentRepository
@@ -59,6 +60,11 @@ class AppContainer(context: Context) {
     private val firebaseRepository: ContentRepository by lazy {
         FirebaseContentRepository(
             context = appContext,
+            firestoreEnabled = false,
+            catalogDao = database.catalogDao(),
+            getLastSyncMillis = { preferences.getLastCatalogSyncMillis() },
+            setLastSyncMillis = { epochMillis -> preferences.setLastCatalogSyncMillis(epochMillis) },
+            syncTtlMillis = CatalogSyncPolicy.DEFAULT_SYNC_TTL_MILLIS,
             authUserProvider = { authRepository.currentUser.value },
         )
     }

@@ -66,9 +66,7 @@ fun handleFirestoreError(
         ?: exception
 
     val authInfoJson = JSONObject().apply {
-        put("userId", authUser?.uid)
-        put("email", authUser?.email?.takeIf { it.isNotBlank() })
-        put("displayName", authUser?.displayName?.takeIf { it.isNotBlank() })
+        put("isAuthenticated", authUser != null)
         put("providerInfo", JSONArray())
     }
 

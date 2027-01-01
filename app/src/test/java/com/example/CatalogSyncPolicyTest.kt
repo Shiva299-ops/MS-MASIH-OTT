@@ -126,6 +126,10 @@ class CatalogSyncPolicyTest {
         assertEquals("list", json.getString("operationType"))
         assertEquals("content", json.getString("path"))
         assertTrue(json.has("authInfo"))
-        assertNull(json.getJSONObject("authInfo").optString("userId").ifEmpty { null })
+        val authInfo = json.getJSONObject("authInfo")
+        assertFalse(authInfo.getBoolean("isAuthenticated"))
+        assertFalse(authInfo.has("userId"))
+        assertFalse(authInfo.has("email"))
+        assertFalse(authInfo.has("displayName"))
     }
 }

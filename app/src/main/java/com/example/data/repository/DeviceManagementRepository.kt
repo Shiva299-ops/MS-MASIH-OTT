@@ -168,6 +168,7 @@ class LocalDeviceSessionRepository(
 
     override suspend fun clearRemoteSessionCache() {
         dao.deleteNonCurrentBySource(DeviceRegistrationSource.SERVER_VERIFIED.id)
+        dao.resetCurrentDeviceToLocal(DeviceRegistrationSource.LOCAL_INSTALLATION.id)
         lastSyncedEpochMs = 0L
         maxDevicesLimit = null
         publishEntities(dao.getAll())

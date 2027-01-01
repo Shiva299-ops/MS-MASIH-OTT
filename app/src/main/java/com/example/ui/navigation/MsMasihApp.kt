@@ -1502,10 +1502,6 @@ fun MsMasihApp(
                             preferSubtitles = userSettings.preferSubtitlesWhenAvailable,
                             preferredAudioLanguage = profileUiState.personalization.preferredAudioLanguage,
                             preferredSubtitleLanguage = profileUiState.personalization.preferredSubtitleLanguage,
-                            defaultPlaybackSpeed = profileUiState.personalization.defaultPlaybackSpeed,
-                            preferSubtitles = userSettings.preferSubtitlesWhenAvailable,
-                            preferredAudioLanguage = profileUiState.personalization.preferredAudioLanguage,
-                            preferredSubtitleLanguage = profileUiState.personalization.preferredSubtitleLanguage,
                             onSubmitPlaybackReport = { diagnostics, category, description, onResult ->
                                 scope.launch {
                                     val result = appContainer.playbackReportRepository.submitManualReport(

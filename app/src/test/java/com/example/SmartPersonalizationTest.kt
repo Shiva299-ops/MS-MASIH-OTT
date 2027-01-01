@@ -371,7 +371,7 @@ class SmartPersonalizationTest {
         assertEquals("", afterReset.preferredAudioLanguage)
         assertEquals("", afterReset.preferredSubtitleLanguage)
         assertEquals(1.0f, afterReset.defaultPlaybackSpeed)
-        assertEquals(installId, preferences.getOrCreateInstallationId())
+        assertEquals(installId, preferences.getOrCreateInstallationId { "should-not-be-used" })
         assertFalse(preferences.settings.first().wifiOnlyDownloads)
     }
 

@@ -1707,21 +1707,6 @@ fun TvProfileSettingsScreen(
             )
         }
 
-        item(key = "tv_smart_personalization") {
-            TvPersonalizationSettingsSection(
-                state = state,
-                onTogglePersonalization = onTogglePersonalization,
-                onTogglePreferredGenre = onTogglePreferredGenre,
-                onTogglePreferredLanguage = onTogglePreferredLanguage,
-                onSelectAudioLanguage = onSelectAudioLanguage,
-                onSelectSubtitleLanguage = onSelectSubtitleLanguage,
-                onSelectDefaultPlaybackSpeed = onSelectDefaultPlaybackSpeed,
-                onClearRecentSearches = onClearRecentSearches,
-                onResetTastePreferences = onResetTastePreferences,
-                onResetAllPersonalization = onResetAllPersonalization,
-            )
-        }
-
         item {
             TvSwitchRow("Autoplay Next Episode", "Continue automatically across series", state.settings.autoplayNextEpisode, onToggleAutoplay, "tv_setting_autoplay")
         }
