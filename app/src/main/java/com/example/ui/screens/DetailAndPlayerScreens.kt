@@ -849,6 +849,10 @@ fun VideoPlayerScreen(
     preferredStreamingQuality: String = PreferredStreamingQuality.AUTO.id,
     onSelectPreferredStreamingQuality: (String) -> Unit = {},
     highQualityPlayback: Boolean = true,
+    defaultPlaybackSpeed: Float = 1.0f,
+    preferSubtitles: Boolean = true,
+    preferredAudioLanguage: String = "",
+    preferredSubtitleLanguage: String = "",
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -925,7 +929,10 @@ fun VideoPlayerScreen(
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember(item) { mutableLongStateOf(((item?.durationSeconds ?: 0L) * 1000L).coerceAtLeast(180_000L)) }
     var volumeLevel by remember { mutableFloatStateOf(1f) }
-    var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
+    val normalizedDefaultSpeed = remember(defaultPlaybackSpeed) {
+        com.example.domain.model.SmartPersonalizationPolicy.normalizePlaybackSpeed(defaultPlaybackSpeed)
+    }
+    var playbackSpeed by remember(item?.contentId, isTrailer, normalizedDefaultSpeed) { mutableFloatStateOf(normalizedDefaultSpeed) }
     var showVolumeSlider by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
@@ -939,7 +946,7 @@ fun VideoPlayerScreen(
     var subtitleOptions by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
     var audioOptions by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
     var qualityOptions by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
-    var subtitlesEnabled by remember { mutableStateOf(true) }
+    var subtitlesEnabled by remember(item?.contentId, isTrailer, preferSubtitles) { mutableStateOf(preferSubtitles) }
 
     // Playback error reporting state (session-scoped ID, zero personal info collected)
     val playbackSessionId = remember(item?.contentId, isTrailer) {
@@ -1123,8 +1130,17 @@ fun VideoPlayerScreen(
                         builder.setSubtitleConfigurations(listOf(subConfig))
                     }
                     setMediaItem(builder.build())
+                    val trackBuilder = trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !preferSubtitles)
+                    if (preferredAudioLanguage.isNotBlank()) {
+                        trackBuilder.setPreferredAudioLanguage(preferredAudioLanguage.trim())
+                    }
+                    if (preferredSubtitleLanguage.isNotBlank()) {
+                        trackBuilder.setPreferredTextLanguage(preferredSubtitleLanguage.trim())
+                    }
+                    trackSelectionParameters = trackBuilder.build()
                     volume = 1f
-                    setPlaybackSpeed(1.0f)
+                    setPlaybackSpeed(normalizedDefaultSpeed)
                     playWhenReady = castController?.playbackState?.value?.isConnected != true
                     prepare()
                 }

@@ -624,6 +624,8 @@ fun TvHorizontalShelf(
     onItemClick: (CatalogItem, String, String) -> Unit,
     progressMap: Map<String, ContinueWatchingEntry> = emptyMap(),
     onRemoveItem: ((CatalogItem) -> Unit)? = null,
+    subtitle: String = "",
+    showRemainingTime: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     if (items.isEmpty()) return
@@ -645,14 +647,25 @@ fun TvHorizontalShelf(
         modifier = modifier
             .fillMaxWidth()
             .focusGroup(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            color = MetallicSilver,
+        Column(
             modifier = Modifier.padding(horizontal = 4.dp),
-        )
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = MetallicSilver,
+            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SoftSilver,
+                )
+            }
+        }
         LazyRow(
             state = listState,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -664,9 +677,19 @@ fun TvHorizontalShelf(
             ) { index, item ->
                 val isRestoreTarget = shouldRestoreRow && index == targetIndex
                 val entry = progressMap[item.contentId]
+                val remainingSubtitle = if (showRemainingTime && entry != null) {
+                    val info = com.example.domain.model.SmartPersonalizationPolicy.formatContinueWatchingDisplay(entry)
+                    listOfNotNull(
+                        info.episodeBadge.takeIf { it.isNotBlank() },
+                        info.remainingLabel.takeIf { it.isNotBlank() },
+                    ).joinToString(" · ").ifBlank { null }
+                } else {
+                    null
+                }
                 TvMediaCard(
                     item = item,
                     progressFraction = entry?.progressFraction,
+                    subtitleOverride = remainingSubtitle,
                     onFocused = { onItemFocused(rowKey, item.contentId) },
                     onClick = { onItemClick(item, rowKey, item.contentId) },
                     focusRequester = if (isRestoreTarget) restoreFocusRequester else null,

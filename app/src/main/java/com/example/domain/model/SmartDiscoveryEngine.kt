@@ -61,6 +61,9 @@ data class HomeDiscoverySections(
     val recentlyAdded: List<CatalogItem> = emptyList(),
     val comingSoon: List<CatalogItem> = emptyList(),
     val recommended: RecommendationResult = RecommendationResult(),
+    val recommendedMovies: List<CatalogItem> = emptyList(),
+    val recommendedSeries: List<CatalogItem> = emptyList(),
+    val becauseYouWatched: BecauseYouWatchedSection = BecauseYouWatchedSection(),
     val popularMovies: List<CatalogItem> = emptyList(),
     val popularSeries: List<CatalogItem> = emptyList(),
     val popularMoviesAndSeries: List<CatalogItem> = emptyList(),
@@ -127,6 +130,7 @@ object SmartDiscoveryEngine {
         watchHistory: List<ContinueWatchingEntry>,
         continueWatching: List<ContinueWatchingEntry>,
         limitPerSection: Int = 12,
+        personalization: PersonalizationPreferences = PersonalizationPreferences(),
     ): HomeDiscoverySections {
         val published = items.filter { !it.isUpcoming }
         val upcoming = items
@@ -217,7 +221,31 @@ object SmartDiscoveryEngine {
             watchHistory = watchHistory,
             continueWatching = continueWatching,
             limit = limitPerSection,
+            personalization = personalization,
         )
+
+        val recommendedMovies = if (recommendationResult.isPersonalized) {
+            recommendationResult.items.filter { it.isMovieLike }.take(limitPerSection)
+        } else {
+            emptyList()
+        }
+        val recommendedSeries = if (recommendationResult.isPersonalized) {
+            recommendationResult.items.filter { it.isSeriesLike }.take(limitPerSection)
+        } else {
+            emptyList()
+        }
+        val becauseYouWatched = if (personalization.personalizationEnabled) {
+            val excludeIds = myListIds + continueWatching.map { it.contentId }.toSet()
+            SmartPersonalizationPolicy.buildBecauseYouWatched(
+                catalog = published,
+                watchHistory = watchHistory,
+                continueWatching = continueWatching,
+                excludeContentIds = excludeIds,
+                limit = limitPerSection,
+            )
+        } else {
+            BecauseYouWatchedSection()
+        }
 
         val facets = extractFilterFacets(items)
         val featuredList = published
@@ -231,6 +259,9 @@ object SmartDiscoveryEngine {
             recentlyAdded = recentlyAdded,
             comingSoon = upcoming,
             recommended = recommendationResult,
+            recommendedMovies = recommendedMovies,
+            recommendedSeries = recommendedSeries,
+            becauseYouWatched = becauseYouWatched,
             popularMovies = popularMovies,
             popularSeries = popularSeries,
             popularMoviesAndSeries = popularMoviesAndSeries,
@@ -254,15 +285,28 @@ object SmartDiscoveryEngine {
         watchHistory: List<ContinueWatchingEntry>,
         continueWatching: List<ContinueWatchingEntry>,
         limit: Int = 12,
+        personalization: PersonalizationPreferences = PersonalizationPreferences(),
     ): RecommendationResult {
         if (items.isEmpty()) return RecommendationResult()
 
+        if (!personalization.personalizationEnabled) {
+            val fallback = items
+                .sortedWith(compareByDescending<CatalogItem> { it.isFeatured }.thenByDescending { it.createdAtMillis })
+                .take(limit)
+            return RecommendationResult(
+                items = fallback,
+                isPersonalized = false,
+                basisSummary = "Personalization is off · Showing general catalog picks",
+            )
+        }
+
+        val normalizedPrefs = SmartPersonalizationPolicy.normalizePreferences(personalization)
         val byId = items.associateBy { it.contentId }
         val completedIds = watchHistory.filter { it.completed }.map { it.contentId }.toSet()
         val activeProgressIds = continueWatching.map { it.contentId }.toSet()
         val signalIds = myListIds + completedIds + watchHistory.map { it.contentId } + activeProgressIds
 
-        if (signalIds.isEmpty()) {
+        if (signalIds.isEmpty() && !normalizedPrefs.hasExplicitTasteSignals) {
             val fallback = items
                 .sortedWith(compareByDescending<CatalogItem> { it.isFeatured }.thenByDescending { it.createdAtMillis })
                 .take(limit)
@@ -277,6 +321,15 @@ object SmartDiscoveryEngine {
         val languageAffinity = mutableMapOf<String, Int>()
         val categoryAffinity = mutableMapOf<ContentCategory, Int>()
         val preferredSeriesIds = mutableSetOf<String>()
+
+        normalizedPrefs.preferredGenres.forEach { genre ->
+            val key = genre.lowercase()
+            genreAffinity[key] = (genreAffinity[key] ?: 0) + 4
+        }
+        normalizedPrefs.preferredLanguages.forEach { language ->
+            val key = language.lowercase()
+            languageAffinity[key] = (languageAffinity[key] ?: 0) + 3
+        }
 
         signalIds.forEach { id ->
             val source = byId[id] ?: return@forEach

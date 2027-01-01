@@ -1547,6 +1547,15 @@ fun TvProfileSettingsScreen(
     onClearHistory: () -> Unit,
     modifier: Modifier = Modifier,
     onUpdateProfileAvatar: (String) -> Unit = {},
+    onTogglePersonalization: (Boolean) -> Unit = {},
+    onTogglePreferredGenre: (String) -> Unit = {},
+    onTogglePreferredLanguage: (String) -> Unit = {},
+    onSelectAudioLanguage: (String) -> Unit = {},
+    onSelectSubtitleLanguage: (String) -> Unit = {},
+    onSelectDefaultPlaybackSpeed: (Float) -> Unit = {},
+    onClearRecentSearches: () -> Unit = {},
+    onResetTastePreferences: () -> Unit = {},
+    onResetAllPersonalization: () -> Unit = {},
 ) {
     var showEditName by remember { mutableStateOf(false) }
     var nameDraft by remember(state.activeProfile.name) { mutableStateOf(state.activeProfile.name) }
@@ -1681,6 +1690,36 @@ fun TvProfileSettingsScreen(
                     }
                 }
             }
+        }
+
+        item(key = "tv_smart_personalization") {
+            TvPersonalizationSettingsSection(
+                state = state,
+                onTogglePersonalization = onTogglePersonalization,
+                onTogglePreferredGenre = onTogglePreferredGenre,
+                onTogglePreferredLanguage = onTogglePreferredLanguage,
+                onSelectAudioLanguage = onSelectAudioLanguage,
+                onSelectSubtitleLanguage = onSelectSubtitleLanguage,
+                onSelectDefaultPlaybackSpeed = onSelectDefaultPlaybackSpeed,
+                onClearRecentSearches = onClearRecentSearches,
+                onResetTastePreferences = onResetTastePreferences,
+                onResetAllPersonalization = onResetAllPersonalization,
+            )
+        }
+
+        item(key = "tv_smart_personalization") {
+            TvPersonalizationSettingsSection(
+                state = state,
+                onTogglePersonalization = onTogglePersonalization,
+                onTogglePreferredGenre = onTogglePreferredGenre,
+                onTogglePreferredLanguage = onTogglePreferredLanguage,
+                onSelectAudioLanguage = onSelectAudioLanguage,
+                onSelectSubtitleLanguage = onSelectSubtitleLanguage,
+                onSelectDefaultPlaybackSpeed = onSelectDefaultPlaybackSpeed,
+                onClearRecentSearches = onClearRecentSearches,
+                onResetTastePreferences = onResetTastePreferences,
+                onResetAllPersonalization = onResetAllPersonalization,
+            )
         }
 
         item {

@@ -2,6 +2,7 @@ package com.example.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.local.AppPreferences
 import com.example.data.network.ConnectivityMonitor
 import com.example.data.remote.ContentRepository
 import com.example.data.repository.DiscoveryRepository
@@ -11,6 +12,7 @@ import com.example.domain.model.CatalogItem
 import com.example.domain.model.ContentCategory
 import com.example.domain.model.ContinueWatchingEntry
 import com.example.domain.model.HomeDiscoverySections
+import com.example.domain.model.PersonalizationPreferences
 import com.example.domain.model.PlaybackSyncPolicy
 import com.example.domain.model.SmartDiscoveryEngine
 import com.example.domain.model.UserProfile
@@ -44,6 +46,7 @@ class HomeViewModel(
     private val userDataRepository: UserDataRepository,
     private val discoveryRepository: DiscoveryRepository? = null,
     private val connectivityMonitor: ConnectivityMonitor? = null,
+    private val preferences: AppPreferences? = null,
 ) : ViewModel() {
 
     private val _selectedFilter = MutableStateFlow<ContentCategory?>(null)
@@ -61,6 +64,9 @@ class HomeViewModel(
         snap.combine(MutableStateFlow(Unit)) { net, _ -> net.isOffline }
     } ?: MutableStateFlow(false)
 
+    private val personalizationFlow = preferences?.personalizationPreferences
+        ?: MutableStateFlow(PersonalizationPreferences())
+
     val uiState: StateFlow<HomeUiState> = combine(
         _selectedFilter,
         combine(
@@ -77,17 +83,20 @@ class HomeViewModel(
             reminderIdsFlow,
             offlineFlow,
             _feedbackMessage,
-        ) { reminders, isOffline, feedback -> Triple(reminders, isOffline, feedback) },
-    ) { activeFilter, (backend, rawItems), signals, (reminders, isOffline, feedback) ->
-        if (isOffline) {
+            personalizationFlow,
+        ) { reminders, isOffline, feedback, personalization ->
+            HomeMetaSignals(reminders, isOffline, feedback, personalization)
+        },
+    ) { activeFilter, (backend, rawItems), signals, meta ->
+        if (meta.isOffline) {
             return@combine HomeUiState(
                 backendState = backend,
                 activeProfile = signals.profile,
                 selectedFilter = activeFilter,
-                reminderIds = reminders,
+                reminderIds = meta.reminders,
                 myListIds = signals.savedIds,
                 isOffline = true,
-                feedbackMessage = feedback,
+                feedbackMessage = meta.feedback,
             )
         }
 
@@ -102,6 +111,7 @@ class HomeViewModel(
             myListIds = signals.savedIds,
             watchHistory = signals.watchHistory,
             continueWatching = signals.continueWatching,
+            personalization = meta.personalization,
         )
         val continueIds = signals.continueWatching.map { it.contentId }.toSet()
         val recentlyWatched = PlaybackSyncPolicy.buildRecentlyWatched(
@@ -118,10 +128,10 @@ class HomeViewModel(
             continueWatching = signals.continueWatching,
             recentlyWatched = recentlyWatched,
             discovery = discovery,
-            reminderIds = reminders,
+            reminderIds = meta.reminders,
             myListIds = signals.savedIds,
             isOffline = false,
-            feedbackMessage = feedback,
+            feedbackMessage = meta.feedback,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -175,5 +185,12 @@ class HomeViewModel(
         val watchHistory: List<ContinueWatchingEntry>,
         val savedIds: Set<String>,
         val profile: UserProfile,
+    )
+
+    private data class HomeMetaSignals(
+        val reminders: Set<String>,
+        val isOffline: Boolean,
+        val feedback: String?,
+        val personalization: PersonalizationPreferences,
     )
 }

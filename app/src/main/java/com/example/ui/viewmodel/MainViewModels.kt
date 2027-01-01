@@ -21,7 +21,10 @@ import com.example.domain.model.DeviceStorageSummary
 import com.example.domain.model.DownloadItem
 import com.example.domain.model.DownloadPolicy
 import com.example.domain.model.OfflineLibraryGroups
+import com.example.domain.model.PersonalizationPreferences
 import com.example.domain.model.ProfileOperationResult
+import com.example.domain.model.SmartDiscoveryEngine
+import com.example.domain.model.SmartPersonalizationPolicy
 import com.example.domain.model.UserProfile
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,7 +36,6 @@ import kotlinx.coroutines.flow.stateIn
 import com.example.data.repository.DiscoveryRepository
 import com.example.domain.model.FilterFacets
 import com.example.domain.model.SearchFilterState
-import com.example.domain.model.SmartDiscoveryEngine
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.debounce
@@ -588,6 +590,12 @@ data class ProfileUiState(
     val ownerAuthAvailable: Boolean = false,
     val currentUser: AuthUserSummary? = null,
     val notificationsEnabled: Boolean = true,
+    val personalization: PersonalizationPreferences = PersonalizationPreferences(),
+    val availableGenres: List<String> = emptyList(),
+    val availableLanguages: List<String> = emptyList(),
+    val recentSearchCount: Int = 0,
+    val myListCount: Int = 0,
+    val tasteSummary: String = "",
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -598,6 +606,7 @@ class ProfileViewModel(
     private val preferences: AppPreferences,
     private val onWifiOnlyChanged: (Boolean) -> Unit = {},
     private val authUserFlow: StateFlow<AuthUserSummary?>? = null,
+    private val discoveryRepository: DiscoveryRepository? = null,
 ) : ViewModel() {
 
     private val _feedbackMessage = MutableStateFlow<String?>(null)
@@ -605,6 +614,14 @@ class ProfileViewModel(
 
     private val notificationPreferences = userDataRepository.activeProfile.flatMapLatest { profile ->
         notificationRepository.observePreferences(profile.profileId)
+    }
+
+    private val recentSearchesFlow = if (discoveryRepository != null) {
+        userDataRepository.activeProfile.flatMapLatest { profile ->
+            discoveryRepository.observeRecentSearches(profile.profileId)
+        }
+    } else {
+        MutableStateFlow(emptyList())
     }
 
     private val resolvedAuthFlow: StateFlow<AuthUserSummary?>
@@ -615,7 +632,10 @@ class ProfileViewModel(
             preferences.settings,
             userDataRepository.activeProfile,
             notificationPreferences,
-        ) { settings, active, notifPrefs -> Triple(settings, active, notifPrefs) },
+            preferences.personalizationPreferences,
+        ) { settings, active, notifPrefs, personalization ->
+            ProfileSettingsTuple(settings, active, notifPrefs, personalization)
+        },
         combine(
             userDataRepository.watchHistory,
             userDataRepository.continueWatching,
@@ -624,22 +644,40 @@ class ProfileViewModel(
         ) { history, continueList, backend, catalog ->
             ProfileDataTuple(history, continueList, backend, catalog)
         },
-        _feedbackMessage,
-        resolvedAuthFlow,
-    ) { (settings, active, notifPrefs), data, feedback, authUser ->
-        val signedIn = contentRepository.configStatus.hasGoogleServicesApp && authUser != null
+        combine(
+            _feedbackMessage,
+            resolvedAuthFlow,
+            recentSearchesFlow,
+            userDataRepository.myListIds,
+        ) { feedback, authUser, recentSearches, myListIds ->
+            ProfileMetaTuple(feedback, authUser, recentSearches.size, myListIds.size)
+        },
+    ) { settingsTuple, data, meta ->
+        val signedIn = contentRepository.configStatus.hasGoogleServicesApp && meta.authUser != null
+        val facets = SmartDiscoveryEngine.extractFilterFacets(data.catalog)
+        val tasteSummary = SmartPersonalizationPolicy.buildTasteSummary(
+            prefs = settingsTuple.personalization,
+            watchHistoryCount = data.history.size,
+            myListCount = meta.myListCount,
+        )
         ProfileUiState(
             isLoading = false,
-            settings = settings,
-            activeProfile = active,
+            settings = settingsTuple.settings,
+            activeProfile = settingsTuple.active,
             watchHistory = data.history,
             continueWatching = data.continueList,
             configStatus = contentRepository.configStatus,
             backendState = data.backend,
-            feedbackMessage = feedback,
+            feedbackMessage = meta.feedback,
             ownerAuthAvailable = signedIn,
-            currentUser = authUser,
-            notificationsEnabled = notifPrefs.masterEnabled,
+            currentUser = meta.authUser,
+            notificationsEnabled = settingsTuple.notifPrefs.masterEnabled,
+            personalization = settingsTuple.personalization,
+            availableGenres = facets.genres,
+            availableLanguages = facets.languages,
+            recentSearchCount = meta.recentSearchCount,
+            myListCount = meta.myListCount,
+            tasteSummary = tasteSummary,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -656,6 +694,20 @@ class ProfileViewModel(
         val continueList: List<ContinueWatchingEntry>,
         val backend: BackendState,
         val catalog: List<CatalogItem>,
+    )
+
+    private data class ProfileSettingsTuple(
+        val settings: UserSettings,
+        val active: UserProfile,
+        val notifPrefs: com.example.domain.model.ProfileNotificationPreferences,
+        val personalization: PersonalizationPreferences,
+    )
+
+    private data class ProfileMetaTuple(
+        val feedback: String?,
+        val authUser: AuthUserSummary?,
+        val recentSearchCount: Int,
+        val myListCount: Int,
     )
 
     fun updateActiveProfile(name: String, avatarUri: String) {
@@ -718,8 +770,77 @@ class ProfileViewModel(
 
     fun clearHistory() {
         viewModelScope.launch {
-            userDataRepository.clearHistory(uiState.value.activeProfile.profileId)
+            userDataRepository.clearHistory(UserDataRepository.DEFAULT_PROFILE_ID)
             _feedbackMessage.value = "Watch history cleared."
+        }
+    }
+
+    fun setPersonalizationEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setPersonalizationEnabled(enabled)
+            _feedbackMessage.value = if (enabled) {
+                "Smart personalization turned on."
+            } else {
+                "Personalization turned off. Showing general catalog picks."
+            }
+        }
+    }
+
+    fun togglePreferredGenre(genre: String) {
+        viewModelScope.launch {
+            val updated = SmartPersonalizationPolicy.togglePreferenceValue(
+                current = uiState.value.personalization.preferredGenres,
+                value = genre,
+                maxCount = SmartPersonalizationPolicy.MAX_PREFERRED_GENRES,
+            )
+            preferences.setPreferredGenres(updated)
+        }
+    }
+
+    fun togglePreferredLanguage(language: String) {
+        viewModelScope.launch {
+            val updated = SmartPersonalizationPolicy.togglePreferenceValue(
+                current = uiState.value.personalization.preferredLanguages,
+                value = language,
+                maxCount = SmartPersonalizationPolicy.MAX_PREFERRED_LANGUAGES,
+            )
+            preferences.setPreferredLanguages(updated)
+        }
+    }
+
+    fun setPreferredAudioLanguage(language: String) {
+        viewModelScope.launch { preferences.setPreferredAudioLanguage(language) }
+    }
+
+    fun setPreferredSubtitleLanguage(language: String) {
+        viewModelScope.launch { preferences.setPreferredSubtitleLanguage(language) }
+    }
+
+    fun setDefaultPlaybackSpeed(speed: Float) {
+        viewModelScope.launch { preferences.setDefaultPlaybackSpeed(speed) }
+    }
+
+    fun clearRecentSearches() {
+        val repo = discoveryRepository ?: return
+        viewModelScope.launch {
+            repo.clearRecentSearches(UserDataRepository.DEFAULT_PROFILE_ID)
+            _feedbackMessage.value = "Recent searches cleared."
+        }
+    }
+
+    fun resetTastePreferences() {
+        viewModelScope.launch {
+            preferences.resetPersonalizationPreferences()
+            _feedbackMessage.value = "Taste preferences reset to defaults."
+        }
+    }
+
+    fun resetAllPersonalization() {
+        viewModelScope.launch {
+            preferences.resetPersonalizationPreferences()
+            discoveryRepository?.clearRecentSearches(UserDataRepository.DEFAULT_PROFILE_ID)
+            userDataRepository.clearHistory(UserDataRepository.DEFAULT_PROFILE_ID)
+            _feedbackMessage.value = "All personalization reset. My List and Downloads were kept."
         }
     }
 

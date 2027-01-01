@@ -293,4 +293,24 @@
     <string name="help_report_shortcut_body">Uses the built-in Playback Error Reporting System with privacy-safe diagnostics saved locally on your device.</string>
     <string name="cd_help_expand_faq">Expand or collapse answer</string>
     <string name="cd_official_logo">MS Masih Productions official logo</string>
+
+    <string name="section_because_you_watched">Because You Watched %1$s</string>
+    <string name="section_recommended_movies">Recommended Movies</string>
+    <string name="section_recommended_series">Recommended Series</string>
+    <string name="personalization_section_title">Smart Personalization</string>
+    <string name="personalization_toggle_title">Personalized Recommendations</string>
+    <string name="personalization_toggle_subtitle">Use your genres, languages, and watch history on this device</string>
+    <string name="personalization_genres_label">Preferred Genres</string>
+    <string name="personalization_languages_label">Preferred Languages</string>
+    <string name="personalization_audio_lang_label">Preferred Audio Language</string>
+    <string name="personalization_subtitle_lang_label">Preferred Subtitle Language</string>
+    <string name="personalization_playback_speed_label">Default Playback Speed</string>
+    <string name="personalization_lang_system_default">System Default</string>
+    <string name="personalization_clear_searches">Clear Recent Searches</string>
+    <string name="personalization_reset_taste">Reset Taste Preferences</string>
+    <string name="personalization_reset_all">Reset All Personalization</string>
+    <string name="personalization_reset_all_confirm_title">Reset All Personalization?</string>
+    <string name="personalization_reset_all_confirm_body">Clear your preferred genres, languages, playback speed defaults, recent searches, and watch history? Your My List and offline Downloads will stay safe.</string>
+    <string name="personalization_reset_confirm_action">Reset All</string>
+    <string name="personalization_empty_facets">Catalog genres and languages will appear here once content is loaded.</string>
 </resources>

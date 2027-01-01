@@ -116,6 +116,7 @@ fun MsMasihTvApp(
                     userDataRepository = appContainer.userDataRepository,
                     discoveryRepository = appContainer.discoveryRepository,
                     connectivityMonitor = appContainer.connectivityMonitor,
+                    preferences = appContainer.preferences,
                 )
             }
         },
@@ -180,6 +181,7 @@ fun MsMasihTvApp(
                         appContainer.downloadRepository.updateWifiRequirement(enabled)
                     },
                     authUserFlow = appContainer.authRepository.currentUser,
+                    discoveryRepository = appContainer.discoveryRepository,
                 )
             }
         },
@@ -484,6 +486,14 @@ fun MsMasihTvApp(
                     scope.launch { appContainer.preferences.setPreferredStreamingQuality(qualityId) }
                 },
                 highQualityPlayback = userSettings.highQualityPlayback,
+                defaultPlaybackSpeed = profileUiState.personalization.defaultPlaybackSpeed,
+                preferSubtitles = userSettings.preferSubtitlesWhenAvailable,
+                preferredAudioLanguage = profileUiState.personalization.preferredAudioLanguage,
+                preferredSubtitleLanguage = profileUiState.personalization.preferredSubtitleLanguage,
+                defaultPlaybackSpeed = profileUiState.personalization.defaultPlaybackSpeed,
+                preferSubtitles = userSettings.preferSubtitlesWhenAvailable,
+                preferredAudioLanguage = profileUiState.personalization.preferredAudioLanguage,
+                preferredSubtitleLanguage = profileUiState.personalization.preferredSubtitleLanguage,
                 onSubmitPlaybackReport = { diagnostics, category, description, onResult ->
                     scope.launch {
                         val result = appContainer.playbackReportRepository.submitManualReport(
@@ -949,6 +959,15 @@ fun MsMasihTvApp(
                                     onToggleWifiDownloads = profileViewModel::setWifiOnlyDownloads,
                                     onToggleNotifications = profileViewModel::setNotificationsEnabled,
                                     onClearHistory = profileViewModel::clearHistory,
+                                    onTogglePersonalization = profileViewModel::setPersonalizationEnabled,
+                                    onTogglePreferredGenre = profileViewModel::togglePreferredGenre,
+                                    onTogglePreferredLanguage = profileViewModel::togglePreferredLanguage,
+                                    onSelectAudioLanguage = profileViewModel::setPreferredAudioLanguage,
+                                    onSelectSubtitleLanguage = profileViewModel::setPreferredSubtitleLanguage,
+                                    onSelectDefaultPlaybackSpeed = profileViewModel::setDefaultPlaybackSpeed,
+                                    onClearRecentSearches = profileViewModel::clearRecentSearches,
+                                    onResetTastePreferences = profileViewModel::resetTastePreferences,
+                                    onResetAllPersonalization = profileViewModel::resetAllPersonalization,
                                 )
 
                                 TvProfileSubScreen.PRIVACY_POLICY -> TvPrivacyPolicyScreen(

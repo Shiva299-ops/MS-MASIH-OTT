@@ -5,9 +5,13 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.domain.model.PersonalizationPreferences
+import com.example.domain.model.SmartPersonalizationPolicy
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -35,6 +39,12 @@ class AppPreferences(private val context: Context) {
         val LAST_CATALOG_SYNC_MILLIS = longPreferencesKey("last_catalog_sync_millis")
         val LAST_BOUND_ACCOUNT_UID = stringPreferencesKey("last_bound_account_uid")
         val LAST_SESSION_SYNC_EPOCH_MS = longPreferencesKey("last_session_sync_epoch_ms")
+        val PERSONALIZATION_ENABLED = booleanPreferencesKey("personalization_enabled")
+        val PREFERRED_GENRES = stringSetPreferencesKey("preferred_genres")
+        val PREFERRED_LANGUAGES = stringSetPreferencesKey("preferred_languages")
+        val PREFERRED_AUDIO_LANGUAGE = stringPreferencesKey("preferred_audio_language")
+        val PREFERRED_SUBTITLE_LANGUAGE = stringPreferencesKey("preferred_subtitle_language")
+        val DEFAULT_PLAYBACK_SPEED = floatPreferencesKey("default_playback_speed")
     }
 
     val settings: Flow<UserSettings> = context.ottDataStore.data.map { prefs ->
@@ -124,6 +134,67 @@ class AppPreferences(private val context: Context) {
         context.ottDataStore.edit { prefs ->
             prefs.remove(Keys.LAST_BOUND_ACCOUNT_UID)
             prefs.remove(Keys.LAST_SESSION_SYNC_EPOCH_MS)
+        }
+    }
+
+    val personalizationPreferences: Flow<PersonalizationPreferences> = context.ottDataStore.data.map { prefs ->
+        SmartPersonalizationPolicy.normalizePreferences(
+            PersonalizationPreferences(
+                personalizationEnabled = prefs[Keys.PERSONALIZATION_ENABLED] ?: true,
+                preferredGenres = prefs[Keys.PREFERRED_GENRES] ?: emptySet(),
+                preferredLanguages = prefs[Keys.PREFERRED_LANGUAGES] ?: emptySet(),
+                preferredAudioLanguage = prefs[Keys.PREFERRED_AUDIO_LANGUAGE].orEmpty(),
+                preferredSubtitleLanguage = prefs[Keys.PREFERRED_SUBTITLE_LANGUAGE].orEmpty(),
+                defaultPlaybackSpeed = prefs[Keys.DEFAULT_PLAYBACK_SPEED] ?: 1.0f,
+            ),
+        )
+    }
+
+    suspend fun setPersonalizationEnabled(enabled: Boolean) {
+        context.ottDataStore.edit { it[Keys.PERSONALIZATION_ENABLED] = enabled }
+    }
+
+    suspend fun setPreferredGenres(genres: Set<String>) {
+        val cleaned = SmartPersonalizationPolicy.normalizeStringSet(
+            genres,
+            SmartPersonalizationPolicy.MAX_PREFERRED_GENRES,
+        )
+        context.ottDataStore.edit { it[Keys.PREFERRED_GENRES] = cleaned }
+    }
+
+    suspend fun setPreferredLanguages(languages: Set<String>) {
+        val cleaned = SmartPersonalizationPolicy.normalizeStringSet(
+            languages,
+            SmartPersonalizationPolicy.MAX_PREFERRED_LANGUAGES,
+        )
+        context.ottDataStore.edit { it[Keys.PREFERRED_LANGUAGES] = cleaned }
+    }
+
+    suspend fun setPreferredAudioLanguage(language: String) {
+        context.ottDataStore.edit { it[Keys.PREFERRED_AUDIO_LANGUAGE] = language.trim() }
+    }
+
+    suspend fun setPreferredSubtitleLanguage(language: String) {
+        context.ottDataStore.edit { it[Keys.PREFERRED_SUBTITLE_LANGUAGE] = language.trim() }
+    }
+
+    suspend fun setDefaultPlaybackSpeed(speed: Float) {
+        context.ottDataStore.edit {
+            it[Keys.DEFAULT_PLAYBACK_SPEED] = SmartPersonalizationPolicy.normalizePlaybackSpeed(speed)
+        }
+    }
+
+    /**
+     * Resets only single-profile taste & personal playback preferences.
+     * Preserves installation_id, account session metadata, Wi-Fi-only downloads, and all Room data.
+     */
+    suspend fun resetPersonalizationPreferences() {
+        context.ottDataStore.edit { prefs ->
+            prefs.remove(Keys.PREFERRED_GENRES)
+            prefs.remove(Keys.PREFERRED_LANGUAGES)
+            prefs.remove(Keys.PREFERRED_AUDIO_LANGUAGE)
+            prefs.remove(Keys.PREFERRED_SUBTITLE_LANGUAGE)
+            prefs.remove(Keys.DEFAULT_PLAYBACK_SPEED)
         }
     }
 }
