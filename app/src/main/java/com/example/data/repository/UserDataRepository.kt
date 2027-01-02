@@ -10,6 +10,7 @@ import com.example.domain.model.CatalogItem
 import com.example.domain.model.ContentCategory
 import com.example.domain.model.ContentType
 import com.example.domain.model.ContinueWatchingEntry
+import com.example.domain.model.DataOwnerPolicy
 import com.example.domain.model.MyListSyncRecord
 import com.example.domain.model.PlaybackSyncGateway
 import com.example.domain.model.PlaybackSyncPolicy
@@ -558,7 +559,7 @@ class UserDataRepository(
     )
 
     companion object {
-        const val DEFAULT_PROFILE_ID = "default_main_profile"
+        const val DEFAULT_PROFILE_ID = DataOwnerPolicy.DEFAULT_PROFILE_ID
         const val RECENTLY_WATCHED_LIMIT = 20
     }
 }

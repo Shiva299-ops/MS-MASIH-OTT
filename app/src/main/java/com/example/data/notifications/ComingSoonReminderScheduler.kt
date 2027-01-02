@@ -19,6 +19,7 @@ import com.example.MainActivity
 import com.example.R
 import com.example.data.local.OttDatabase
 import com.example.domain.model.AppNotification
+import com.example.domain.model.DataOwnerPolicy
 import com.example.domain.model.NotificationPolicy
 import com.example.domain.model.NotificationType
 import java.util.UUID
@@ -309,7 +310,7 @@ class ComingSoonReminderReceiver : BroadcastReceiver() {
 
                 val entity = com.example.data.local.AppNotificationEntity(
                     notificationId = UUID.randomUUID().toString(),
-                    profileId = profileId.ifBlank { "default_main_profile" },
+                    profileId = profileId.ifBlank { DataOwnerPolicy.DEFAULT_PROFILE_ID },
                     dedupeKey = NotificationPolicy.comingSoonDedupeKey(contentId, null) + ":fired",
                     type = NotificationType.COMING_SOON.raw,
                     title = context.getString(R.string.reminder_notification_title),

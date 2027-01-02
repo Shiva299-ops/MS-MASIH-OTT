@@ -218,7 +218,7 @@ data class DownloadItem(
     val status: DownloadStatus,
     val isRightsCleared: Boolean,
     val updatedAt: Long,
-    val profileId: String = "default_main_profile",
+    val profileId: String = DataOwnerPolicy.DEFAULT_PROFILE_ID,
     val contentType: ContentType = ContentType.MOVIE,
     val seriesId: String? = null,
     val seriesTitle: String = "",
